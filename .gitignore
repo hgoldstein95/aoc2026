@@ -1,0 +1,7 @@
+/.lake/
+# Advent of Code asks that puzzle inputs and puzzle text not be shared publicly.
+/inputs/*
+!/inputs/README.md
+
+# Annotated puzzle notes quote the puzzle text, so they stay private.
+/notes/

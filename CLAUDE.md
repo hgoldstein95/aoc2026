@@ -1,0 +1,98 @@
+# Advent of Code 2026 in Lean
+
+The goal is not only correct answers. Each day should end with a clear
+specification, an efficient implementation, and proof that the implementation
+adheres to the spec. Tests replace proofs only where the user has signed off.
+
+**Status:** these procedures are a draft. We refine them while working Day 1.
+
+## Commands
+
+- Build everything: `lake build`
+- Full check (build, then fail on any `sorry`): `scripts/check.sh`
+- Run a day: `lake exe aoc 1` (both parts), `lake exe aoc 1 2` (part 2 only),
+  `lake exe aoc 1 path/to/file.txt` (other input)
+- Update Mathlib cache after changing the Mathlib version: `lake exe cache get`
+
+## Layout
+
+```
+AoC/Util/           shared helpers (input loading, parsing)
+AoC/Solution.lean   the `Solution` structure each day exports
+AoC/Days.lean       registry of implemented days (used by `Main.lean`)
+AoC/DayNN.lean      the day's solution, defines `solution`
+notes/dayNN.md      the user's annotated puzzle notes (gitignored)
+inputs/dayNN.txt    puzzle input (gitignored)
+```
+
+Each day starts as a single file. A day has these parts: types and parser,
+spec, implementation, proofs, and tests. They can be sections of one file.
+Split into more files only when that makes the day easier to read.
+
+## Per-day workflow
+
+1. **Annotate (user).** The user reads the puzzle and writes notes in
+   `notes/dayNN.md`: a restatement, data structure choices, and lemmas worth
+   proving. Claude does not start building until the user hands off.
+2. **Model (Claude).** Read the user's notes first. Ask about anything unclear
+   or any input assumption the notes leave open, before writing code. Then
+   define the domain types the notes chose, and a parser from text to those
+   types. Usually the parser is just a trust boundary: test it, and start the
+   proofs after parsing. When a puzzle puts real complexity into the parsing,
+   specify and prove the parser too (for example, a round-trip property with a
+   printer).
+3. **Specify (Claude).** Write the spec to mirror the puzzle text and the
+   user's notes as directly as possible. Clarity beats speed here. Prefer the
+   most readable expression of the specification; this may be a mathematical
+   property, but it may also be an obviously correct reference
+   implementation. Turn the lemmas from the notes into theorem statements. If
+   a choice in the notes seems to make the spec harder to read or check, raise
+   it with the user rather than quietly changing it.
+4. **Examples.** Check the puzzle's worked examples against the spec first:
+   with `#guard` when the spec computes, or a short proof when it is a
+   property. This validates the spec before we rely on it.
+5. **Review gate (user).** Stop and show the user the types, parser, spec,
+   theorem statements, and example results. Explain any modeling choice that
+   differs from the notes or that the notes left open. Use diagrams or other
+   artifacts when they make the plan clearer. Do not implement until
+   the user agrees with the spec and modeling choices.
+6. **Implement.** Write the fast version.
+7. **Validate.** Check the examples against the implementation. Add randomized tests
+   (Plausible) comparing the implementation with the spec on small inputs.
+8. **Verify.** Prove that the implementation adheres to the spec, along with every
+   theorem agreed at the review gate. The default is that everything gets
+   proved. If a proof looks too costly, stop and tell the user why, and what
+   would stay only tested. Leave nothing to testing alone without the user's
+   sign-off. Record any approved exception in a comment in the day's file.
+9. **Visualize.** Add diagrams where they explain the model or the algorithm.
+10. **Audit.** Lock in the axioms of each main theorem:
+    ```lean
+    /-- info: 'AoC.Day01.part1_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+    #guard_msgs in #print axioms part1_correct
+    ```
+    This fails the build if a proof picks up `sorryAx` or `native_decide`
+    (`Lean.ofReduceBool`).
+11. **Run.** Register the day in `AoC/Days.lean`, run `scripts/check.sh`, then
+    `lake exe aoc N`.
+
+## Rules
+
+- Do not commit puzzle inputs or copy puzzle text verbatim. Advent of Code asks
+  that they not be shared. Restate in our own words. (`notes/` is gitignored,
+  so the user's notes may quote freely.)
+  - Exception: when a specific phrase in the puzzle decides how a
+    theorem or spec definition must be stated, quote it in a comment directly
+    above that statement. Keep it as short as possible (one sentence at most),
+    and use quotation marks. Never quote the story or the inputs.
+    Everywhere else, use our own rephrasing.
+  - Exception: worked examples (example inputs and their expected answers) may go in the
+    code as tests.
+- Puzzle promises (input guarantees the puzzle states or implies, such as "no
+  ties") are named `Bool` checks, for example `noTieForThird`. The solution
+  checks each one and fails with `puzzle promise broken: ...` instead of
+  returning a possibly wrong answer. Each check gets a `#guard` showing it
+  rejects a bad input.
+- No `sorry` in finished days. No `native_decide` in proofs.
+- `autoImplicit` is off. Declare every variable.
+- Readers check what is true, not why. Put the care into theorem statements.
+  A proof only needs to work. Extract lemmas only when something needs to reuse them.
