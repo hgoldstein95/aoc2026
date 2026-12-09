@@ -5,3 +5,4 @@
 
 # Annotated puzzle notes quote the puzzle text, so they stay private.
 /notes/
+.DS_Store

@@ -1,4 +1,8 @@
-import AoC
+module
+
+public import AoC
+
+@[expose] public section
 
 open AoC
 

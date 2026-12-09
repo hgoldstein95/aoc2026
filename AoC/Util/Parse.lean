@@ -1,3 +1,4 @@
+module
 /-!
 # Parsing helpers
 
@@ -5,6 +6,8 @@ Parsing is usually the trust boundary of a solution: parsers are tested with
 `#guard`, and proofs start from structured data. When a puzzle puts real
 complexity into parsing, that day specifies and proves its parser too.
 -/
+
+@[expose] public section
 
 namespace AoC.Parse
 

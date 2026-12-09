@@ -1,8 +1,11 @@
+module
 /-!
 # Solution registry type
 
 Each day exposes a `Solution`. `AoC/Days.lean` lists them for the `aoc` executable.
 -/
+
+@[expose] public section
 
 namespace AoC
 

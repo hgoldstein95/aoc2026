@@ -1,8 +1,11 @@
+module
 /-!
 # Input loading
 
 Puzzle inputs live in `inputs/dayNN.txt` and are gitignored.
 -/
+
+@[expose] public section
 
 namespace AoC
 

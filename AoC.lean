@@ -1,5 +1,7 @@
-import AoC.Util.Input
-import AoC.Util.Parse
-import AoC.Solution
-import AoC.Days
-import AoC.Day01
+module
+
+public import AoC.Util.Input
+public import AoC.Util.Parse
+public import AoC.Solution
+public import AoC.Days
+public import AoC.Day01
