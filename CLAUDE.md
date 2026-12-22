@@ -12,6 +12,10 @@ adheres to the spec. Tests replace proofs only where the user has signed off.
 - Full check (build, then fail on any `sorry`): `scripts/check.sh`
 - Run a day: `lake exe aoc 1` (both parts), `lake exe aoc 1 2` (part 2 only),
   `lake exe aoc 1 path/to/file.txt` (other input)
+- Fetch a day's input and puzzle text: `scripts/aoc.py fetch 4`. Run it again
+  after solving Part 1 to add Part 2 to the notes.
+- Submit an answer: `scripts/aoc.py submit 4 1`. It runs our solution and asks
+  before submitting.
 - Update Mathlib cache after changing the Mathlib version: `lake exe cache get`
 
 ## Layout
@@ -33,7 +37,9 @@ Split into more files only when that makes the day easier to read.
 
 1. **Annotate (user).** The user reads the puzzle and writes notes in
    `notes/dayNN.md`: a restatement, data structure choices, and lemmas worth
-   proving. Claude does not start building until the user hands off.
+   proving. Claude does not start building until the user hands off. After
+   fetching a puzzle, Claude sends the notes file and stops there: no summary,
+   hints, or analysis until the user has shared their own thoughts.
 2. **Model (Claude).** Read the user's notes first. Ask about anything unclear
    or any input assumption the notes leave open, before writing code. Then
    define the domain types the notes chose, and a parser from text to those
@@ -87,6 +93,8 @@ Split into more files only when that makes the day easier to read.
     Everywhere else, use our own rephrasing.
   - Exception: worked examples (example inputs and their expected answers) may go in the
     code as tests.
+- Claude submits an answer only after the user approves that specific
+  submission, and never reads the session cookie (`~/.adventofcode.session`).
 - Puzzle promises (input guarantees the puzzle states or implies, such as "no
   ties") are named `Bool` checks, for example `noTieForThird`. The solution
   checks each one and fails with `puzzle promise broken: ...` instead of
