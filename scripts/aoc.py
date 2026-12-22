@@ -25,8 +25,8 @@ WIDTH = 100
 PART_TITLE = re.compile(r"^--- (Day \d+: .*|Part Two) ---$")
 # The first line after each part's text that belongs to the page, not the puzzle.
 PART_END = re.compile(
-    r"^(Your puzzle answer was|Answer:|To begin, |To play, |Although it hasn't changed"
-    r"|Both parts of this puzzle|At this point, |You can also \[Share)"
+    r"^(Your puzzle answer was|Answer:|To begin, get your puzzle input|To play, please identify|Although it hasn't changed"
+    r"|Both parts of this puzzle|At this point, you should return to your|You can also \[Share)"
 )
 
 
