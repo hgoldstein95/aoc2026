@@ -67,8 +67,8 @@ Split into more files only when that makes the day easier to read.
 9. **Visualize.** Add diagrams where they explain the model or the algorithm.
 10. **Audit.** Lock in the axioms of each main theorem:
     ```lean
-    /-- info: 'AoC.Day01.part1_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-    #guard_msgs in #print axioms part1_correct
+    /-- info: 'AoC.Day02.rearrange_optimal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+    #guard_msgs in #print axioms rearrange_optimal
     ```
     This fails the build if a proof picks up `sorryAx` or `native_decide`
     (`Lean.ofReduceBool`).
@@ -94,5 +94,8 @@ Split into more files only when that makes the day easier to read.
   rejects a bad input.
 - No `sorry` in finished days. No `native_decide` in proofs.
 - `autoImplicit` is off. Declare every variable.
+- Name functions for what they do, and state theorems about those functions.
+  `part1` and `part2` only combine them into the final answer, so theorems
+  should not mention them.
 - Readers check what is true, not why. Put the care into theorem statements.
   A proof only needs to work. Extract lemmas only when something needs to reuse them.
