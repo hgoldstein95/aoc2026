@@ -4,6 +4,7 @@ public import AoC.Solution
 public import AoC.Day01
 public import AoC.Day02
 public import AoC.Day03
+public import AoC.Day04
 
 /-!
 # Registry of implemented days
@@ -15,6 +16,6 @@ Import each `AoC.DayNN` module here and add its `solution` to the list.
 
 namespace AoC
 
-def solutions : List Solution := [Day01.solution, Day02.solution, Day03.solution]
+def solutions : List Solution := [Day01.solution, Day02.solution, Day03.solution, Day04.solution]
 
 end AoC

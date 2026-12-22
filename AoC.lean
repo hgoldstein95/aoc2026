@@ -7,3 +7,4 @@ public import AoC.Days
 public import AoC.Day01
 public import AoC.Day02
 public import AoC.Day03
+public import AoC.Day04
