@@ -16,12 +16,11 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# These are separate jobs so that a failed deployment can be re-run by itself. Building again in
+# the same run would upload a second copy of the site, and then the deployment fails.
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - run: node visualizations/build.js
@@ -29,5 +28,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
