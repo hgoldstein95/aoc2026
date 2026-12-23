@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robots to Shelters</title>
+<meta name="description" content="Guide every robot to a shelter in the fewest instructions: first one robot at a time, then all of them at once.">
+<script src="../fjord/theme.js"></script>
+<link rel="stylesheet" href="../fjord/tokens.css">
+<link rel="stylesheet" href="../fjord/bundle.css">
+<style>
+  body { margin: 0; }
+  main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
+    display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
+  .fj-tabs [role=tabpanel] { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  #maps { width: auto; }
+  #board { display: block; width: 100%; max-height: 62vh; border-radius: var(--radius-lg);
+    background: var(--ramp-2); }
+  #board text { font: 700 0.3px var(--font-sans); text-anchor: middle; }
+  #status { min-height: 52px; gap: var(--space-2) var(--space-5); }
+  #count b { font-size: 38px; line-height: 42px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #message { flex: 1; min-width: 220px; }
+  #scrub { flex: 1; min-width: 160px; accent-color: var(--water); }
+  #play { min-width: 96px; }
+  #speed { width: auto; }
+  .speed { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
+  #tape { font: 20px/1.5 var(--font-mono); font-variant-ligatures: none; letter-spacing: 4px; color: var(--ink-soft); overflow-wrap: anywhere; }
+  #tape .done { color: var(--ink); }
+  #tape .now { background: var(--water); color: var(--on-accent); border-radius: var(--radius-sm); }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+  #regions { margin-left: auto; }
+  .fj-fold > p { max-width: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="fj">
+<main>
+  <nav class="fj-nav" aria-label="Site"><b>Advent of Code 2026</b><a href="../index.html">All Visualizations</a></nav>
+  <h1 class="fj-title">Day 10: Robots to Shelters</h1>
+
+  <div class="fj-row">
+    <select id="maps" class="fj-input" aria-label="Map"></select>
+    <button id="random" class="fj-btn secondary">Random Map</button>
+    <input id="file" type="file" accept=".txt,text/plain">
+    <label for="file" class="fj-btn secondary">Upload Input</label>
+    <span id="regions" class="fj-row" hidden>
+      <button id="previous" class="fj-btn secondary small">Previous</button>
+      <span id="region"></span>
+      <button id="next" class="fj-btn secondary small">Next</button>
+    </span>
+  </div>
+  <div id="upload-error" class="fj-note danger" role="alert" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
+    <div><b>Upload Failed</b><span id="upload-reason"></span></div>
+  </div>
+
+  <div class="fj-tabs">
+    <div role="tablist" aria-label="Puzzle part">
+      <button role="tab" id="part1" aria-controls="stage">Part 1: One at a Time</button>
+      <button role="tab" id="part2" aria-controls="stage">Part 2: Broadcast</button>
+    </div>
+    <div role="tabpanel" id="stage">
+      <p id="explain"></p>
+      <svg id="board" role="img" aria-label="Map with robots and shelters"></svg>
+      <div id="problem" class="fj-note warning">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.1"/></svg>
+        <div><b>No Plan</b><span id="reason"></span></div>
+      </div>
+      <div id="player" class="fj-stack">
+        <div id="status" class="fj-row"><div id="count"></div><div id="message"></div></div>
+        <div class="fj-row">
+          <button id="play" class="fj-btn">Play</button>
+          <button id="back" class="fj-btn secondary" aria-label="One step back">‹</button>
+          <button id="forward" class="fj-btn secondary" aria-label="One step forward">›</button>
+          <input id="scrub" type="range" min="0" step="0.01" value="0" aria-label="Position in the plan">
+          <label class="speed">Speed <select id="speed" class="fj-input">
+            <option value="1.5">Slow</option><option value="4" selected>Normal</option>
+            <option value="12">Fast</option><option value="40">Very Fast</option>
+          </select></label>
+        </div>
+        <p id="tape" aria-label="All instructions"></p>
+      </div>
+    </div>
+  </div>
+  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
+
+  <details class="fj-fold">
+    <summary>How do we know these plans are the shortest?</summary>
+    <p>The original solution is written in Lean, a language that can also check proofs. It starts from a
+      short specification: which moves are legal, and what it means for every robot to be on a shelter.
+      We proved that the solver matches it on every possible map. The count it gives can be achieved, no
+      smaller count can, and when it finds no answer, there is none.</p>
+    <p>Some of that is not obvious. The Part 1 solver ignores that robots can block each other. The proof
+      shows that this is safe: robots are interchangeable, so when one is in the way, the two can trade
+      shelters at no extra cost. The Part 2 solver searches all robots’ positions together, guided by how
+      far each robot is from its nearest shelter. The proof shows that this shortcut never makes it miss
+      a shorter plan.</p>
+    <p>The Lean solver only returns a count, so this page has its own solver in JavaScript, which records
+      every step. That one is not proved correct. Instead, we test it against the Lean solver on many
+      random maps. Both must give the same count, or agree that there is no plan. Lean also replays each
+      JavaScript plan using the rules from the specification. A plan that follows the rules and has the
+      proven smallest count must be one of the shortest.</p>
+    <p>The difference is in what each method covers. The proof holds for every map, while the tests only
+      vouch for the maps they tried, so a rare bug could still slip through. The tests also do not check
+      the drawing code.</p>
+  </details>
+</main>
+<script id="solver">
+// Day 10, solved in a way that can be animated: both solvers return every step, not just
+// a count. This is NOT verified. `test.js` checks it against the verified AoC/Day10.lean.
+//
+// Positions are numbers: row * width + column.
+const Day10 = (() => {
+  const DIRECTIONS = {
+    U: { dr: -1, dc: 0, name: "up" },
+    D: { dr: 1, dc: 0, name: "down" },
+    L: { dr: 0, dc: -1, name: "left" },
+    R: { dr: 0, dc: 1, name: "right" },
+  };
+
+  /** Parse one map. Throws an Error with a readable message if it is malformed. */
+  function parseRegion(text) {
+    const rows = text.split("\n");
+    const width = rows[0].length;
+    if (width === 0) throw new Error("The map is empty.");
+    if (rows.some((row) => row.length !== width)) {
+      throw new Error("Every row of the map needs the same width.");
+    }
+    const tiles = rows.join("");
+    const unknown = tiles.match(/[^.#@S]/);
+    if (unknown) throw new Error(`Unknown tile "${unknown[0]}". Use . # @ S`);
+    const find = (tile) => [...tiles].flatMap((t, p) => (t === tile ? [p] : []));
+    return { width, height: rows.length, tiles, robots: find("@"), shelters: find("S") };
+  }
+
+  /** Split puzzle input into maps, which are separated by blank lines, and check each one. */
+  function parseRegions(text) {
+    const maps = text.replaceAll("\r", "").replace(/^\n+|\s+$/g, "").split(/\n\n+/);
+    maps.forEach(parseRegion);
+    return maps;
+  }
+
+  /** One step, or `p` itself if a crystal or the edge of the map is in the way. */
+  function move(region, p, direction) {
+    const { dr, dc } = DIRECTIONS[direction];
+    const r = Math.floor(p / region.width) + dr;
+    const c = (p % region.width) + dc;
+    if (r < 0 || r >= region.height || c < 0 || c >= region.width) return p;
+    const q = r * region.width + c;
+    return region.tiles[q] === "#" ? p : q;
+  }
+
+  const neighbors = (region, p) =>
+    Object.keys(DIRECTIONS).map((d) => move(region, p, d)).filter((q) => q !== p);
+
+  /** Breadth-first distances from `start`. Unreachable positions get Infinity. */
+  function distancesFrom(region, start) {
+    const distances = Array(region.tiles.length).fill(Infinity);
+    distances[start] = 0;
+    const queue = [start];
+    for (const p of queue) {
+      for (const q of neighbors(region, p)) {
+        if (distances[q] === Infinity) {
+          distances[q] = distances[p] + 1;
+          queue.push(q);
+        }
+      }
+    }
+    return distances;
+  }
+
+  /** The shelter index for each robot that minimizes the total distance, or null. */
+  function cheapestAssignment(robots, tables) {
+    if (tables.length > 20) throw new Error("Too many shelters to animate (the limit is 20).");
+    const memo = new Map();
+    // The best way to place robots i, i+1, ... when the shelters in `used` are taken.
+    function best(i, used) {
+      if (i === robots.length) return { cost: 0, shelter: null, rest: null };
+      if (memo.has(used)) return memo.get(used); // `used` has i bits set, so it determines i
+      let result = { cost: Infinity, shelter: null, rest: null };
+      tables.forEach((table, s) => {
+        if (used & (1 << s) || table[robots[i]] === Infinity) return;
+        const rest = best(i + 1, used | (1 << s));
+        const cost = table[robots[i]] + rest.cost;
+        if (cost < result.cost) result = { cost, shelter: s, rest };
+      });
+      memo.set(used, result);
+      return result;
+    }
+    let node = best(0, 0);
+    if (node.cost === Infinity) return null;
+    const assignment = [];
+    for (; node.rest; node = node.rest) assignment.push(node.shelter);
+    return assignment;
+  }
+
+  /**
+   * Part 1. Assign shelters as if robots could pass through each other, then walk there.
+   * When a robot is in the way, the two trade shelters, which costs nothing. This is the
+   * argument that the Lean proof uses (`swap_targets`), carried out step by step.
+   *
+   * Returns null if impossible, or { moves, frames }:
+   *   moves   [[from, to], ...], one per instruction
+   *   frames  the start, then one entry per move or trade, for the animation
+   */
+  function solvePart1(region) {
+    const tables = region.shelters.map((s) => distancesFrom(region, s));
+    const goals = cheapestAssignment(region.robots, tables);
+    if (!goals) return null;
+
+    const positions = [...region.robots];
+    const moves = [];
+    const frames = [];
+    const record = (kind, robots) =>
+      frames.push({
+        kind, robots, count: moves.length, positions: [...positions],
+        routes: positions.map((p, i) => routeTo(p, goals[i])),
+      });
+    const goal = (i) => region.shelters[goals[i]];
+    const closer = (p, s) => neighbors(region, p).filter((q) => tables[s][q] < tables[s][p]);
+    function routeTo(p, s) {
+      const route = [p];
+      while (tables[s][p] > 0) route.push((p = closer(p, s)[0]));
+      return route;
+    }
+    function trade(i, j) {
+      [goals[i], goals[j]] = [goals[j], goals[i]];
+      record("trade", [i, j]);
+    }
+
+    record("start", []);
+    for (;;) {
+      let i = positions.findIndex((p, k) => p !== goal(k));
+      if (i === -1) return { moves, frames };
+      const holder = positions.indexOf(goal(i));
+      if (holder !== -1) {
+        trade(i, holder); // its shelter is occupied, so the robot there may stay
+        continue;
+      }
+      while (positions[i] !== goal(i)) {
+        const options = closer(positions[i], goals[i]);
+        const free = options.find((q) => !positions.includes(q));
+        if (free === undefined) {
+          const j = positions.indexOf(options[0]);
+          trade(i, j);
+          i = j;
+        } else {
+          moves.push([positions[i], free]);
+          positions[i] = free;
+          record("move", [i]);
+        }
+      }
+    }
+  }
+
+  /** Whether no robot can reach another. Part 2 only makes sense if this holds. */
+  function robotsSeparate(region) {
+    return region.robots.every((p) => {
+      const distances = distancesFrom(region, p);
+      return region.robots.every((q) => p === q || distances[q] === Infinity);
+    });
+  }
+
+  /**
+   * Part 2. A* over the joint positions of all robots, as in Lean, but remembering how
+   * each state was reached.
+   *
+   * Returns null if impossible, or { instructions, frames, explored }.
+   */
+  function solvePart2(region, limit = 2_000_000) {
+    const tables = region.shelters.map((s) => distancesFrom(region, s));
+    const nearest = [...region.tiles].map((_, p) => Math.min(...tables.map((t) => t[p])));
+    const remaining = (positions) => Math.max(0, ...positions.map((p) => nearest[p]));
+
+    const buckets = []; // buckets[n]: waiting states with (steps so far + remaining) = n
+    const add = (node) => {
+      const total = node.steps + remaining(node.positions);
+      if (total !== Infinity) (buckets[total] ??= []).push(node);
+    };
+    const visited = new Set();
+    add({ positions: region.robots, steps: 0, parent: null, direction: null });
+    for (let total = 0; total < buckets.length; total++) {
+      while (buckets[total]?.length) {
+        const node = buckets[total].pop();
+        const key = node.positions.join();
+        if (visited.has(key)) continue;
+        visited.add(key);
+        if (visited.size > limit) throw new Error("This map takes too long to search.");
+        if (remaining(node.positions) === 0) return unwind(node, visited.size);
+        for (const direction of Object.keys(DIRECTIONS)) {
+          const positions = node.positions.map((p) => move(region, p, direction));
+          add({ positions, steps: node.steps + 1, parent: node, direction });
+        }
+      }
+    }
+    return null;
+  }
+
+  function unwind(last, explored) {
+    const frames = [];
+    for (let node = last; node; node = node.parent) {
+      frames.unshift({
+        kind: node.parent ? "broadcast" : "start",
+        direction: node.direction, count: node.steps, positions: node.positions,
+      });
+    }
+    const instructions = frames.slice(1).map((frame) => frame.direction).join("");
+    return { instructions, frames, explored };
+  }
+
+  /**
+   * A random map: `rooms` separate mazes side by side, each with `perRoom` robots and as
+   * many shelters. `random` returns numbers in [0, 1), like Math.random.
+   */
+  function randomMap(random, { rooms, perRoom, roomWidth, roomHeight }) {
+    const pick = (n) => Math.floor(random() * n);
+    const width = rooms * (roomWidth + 1) + 1;
+    const grid = Array.from({ length: roomHeight + 2 }, () => Array(width).fill("#"));
+    for (let room = 0; room < rooms; room++) {
+      const left = room * (roomWidth + 1) + 1;
+      const inside = (r, c) => r >= 1 && r <= roomHeight && c >= left && c < left + roomWidth;
+      const stack = [[1, left]];
+      grid[1][left] = ".";
+      while (stack.length) {
+        const [r, c] = stack[stack.length - 1];
+        const options = [[-2, 0], [2, 0], [0, -2], [0, 2]].filter(
+          ([dr, dc]) => inside(r + dr, c + dc) && grid[r + dr][c + dc] === "#");
+        if (!options.length) { stack.pop(); continue; }
+        const [dr, dc] = options[pick(options.length)];
+        grid[r + dr / 2][c + dc / 2] = grid[r + dr][c + dc] = ".";
+        stack.push([r + dr, c + dc]);
+      }
+      // Open a few more walls, so there is more than one way around.
+      for (let k = 0; k < (roomWidth * roomHeight) / 12; k++) {
+        grid[1 + pick(roomHeight)][left + pick(roomWidth)] = ".";
+      }
+      const free = [];
+      grid.forEach((row, r) => row.forEach((t, c) => inside(r, c) && t === "." && free.push([r, c])));
+      for (const tile of "@S".repeat(perRoom)) {
+        if (!free.length) break;
+        const [[r, c]] = free.splice(pick(free.length), 1);
+        grid[r][c] = tile;
+      }
+    }
+    return grid.map((row) => row.join("")).join("\n");
+  }
+
+  /** The maps offered on the page. All work for both parts. With rows separated by `|`. */
+  const MAPS = Object.fromEntries(Object.entries({
+    "Separate Rooms":
+      "#########################|#.#...S.#...#...#...#...#|#.#.#..##.#.#.#.###.#.#.#|#@#.#." +
+      "..#.#@..#.#S#.#.#.#|#.#####.#.#####.#.#.#.#.#|#.......#...#...#.....#.#|#####.#.###." +
+      "#.#.#.#####.#|#.......#....S#.#.@.....#|#########################",
+    "Four Rooms":
+      "#########################|#.#...#.#...#.#...#.#...#|#.#.###.#@#.#.#S#.#..##.#|#.#..." +
+      "#...#.#...#.#.....#|#.###.#####.####..#####.#|#.#...#...#.#...#.#.@.#S#|#.#S#.#.###." +
+      "#.###.#.###.#|#@..#.#...S.#..@..#.....#|#########################",
+    "Overshoot":
+      "#################|#.#.....#.......#|#.#.###.#######.#|#@..#S#.#.......#|#.#.#.#.#.#." +
+      "#####|#...#...#....@.S#|#################",
+  }).map(([name, map]) => [name, map.replaceAll("|", "\n")]));
+
+  return { DIRECTIONS, MAPS, parseRegion, parseRegions, move, solvePart1, solvePart2, robotsSeparate, randomMap };
+})();
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const ARROWS = { U: "↑", D: "↓", L: "←", R: "→" };
+const EXPLAIN = {
+  1: "Each instruction moves one robot one step, and two robots can never share a tile. " +
+     "Dotted lines show where each robot is headed.",
+  2: "Every instruction goes to all robots at once. A robot facing a crystal stays put, " +
+     "and the plan uses that to line them all up.",
+};
+const UPLOAD = "upload"; // the value of the uploaded file in the map menu
+
+let part = 1, regions = [Object.values(Day10.MAPS)[0]], index = 0, uploaded = null;
+let region, plan, time = 0, playing = false;
+
+/* ---------- Drawing ---------- */
+const el = (name, attributes = {}, parent) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
+  parent?.append(node);
+  return node;
+};
+const center = (p) => [(p % region.width) + 0.5, Math.floor(p / region.width) + 0.5];
+const color = (i) => `var(--chart-${(i % 6) + 1})`;
+let layer = {};
+
+function drawMap() {
+  const board = $("board");
+  board.replaceChildren();
+  board.setAttribute("viewBox", `0 0 ${region.width} ${region.height}`);
+  let floor = "", facets = "";
+  [...region.tiles].forEach((tile, p) => {
+    const [x, y] = [p % region.width, Math.floor(p / region.width)];
+    if (tile === "#") {
+      const tip = x + 0.3 + ((p * 7) % 5) / 10;
+      facets += `M${x + 0.12} ${y + 0.92}L${tip} ${y + 0.14}L${x + 0.8} ${y + 0.92}Z`;
+    } else floor += `M${x} ${y}h1v1h-1Z`;
+  });
+  el("path", { d: facets, fill: "var(--ramp-3)" }, board);
+  el("path", { d: floor, fill: "var(--page)", stroke: "var(--border)", "stroke-width": 0.03 }, board);
+  layer.routes = el("g", { fill: "none", "stroke-width": 0.09, "stroke-linecap": "round",
+    "stroke-linejoin": "round", "stroke-dasharray": "0.01 0.22" }, board);
+  layer.shelters = region.shelters.map((p) => {
+    const [x, y] = center(p);
+    const g = el("g", { transform: `translate(${x} ${y})` }, board);
+    el("path", { d: "M-.4 .4V-.08L0 -.42L.4 -.08V.4Z", fill: "var(--page)", stroke: "currentColor",
+      "stroke-width": 0.09, "stroke-linejoin": "round" }, g);
+    el("text", { y: 0.24, fill: "var(--ink)" }, g);
+    return g;
+  });
+  layer.link = el("line", { stroke: "var(--ink)", "stroke-width": 0.1, "stroke-linecap": "round" }, board);
+  // Robots carry numbers, so that telling them apart does not depend on color.
+  layer.robots = region.robots.map((_, i) => {
+    const g = el("g", { fill: color(i) }, board);
+    el("path", { d: "M0 -.3V-.38", stroke: color(i), "stroke-width": 0.06 }, g);
+    el("circle", { cy: -0.4, r: 0.06 }, g);
+    el("rect", { x: -0.3, y: -0.3, width: 0.6, height: 0.62, rx: 0.14 }, g);
+    for (const cx of [-0.12, 0.12]) el("circle", { cx, cy: -0.15, r: 0.065, fill: "#fff" }, g);
+    el("text", { y: 0.24, fill: "#fff" }, g).textContent = i + 1;
+    return g;
+  });
+}
+
+function drawFrame() {
+  const frames = plan?.frames;
+  const last = frames ? frames.length - 1 : 0;
+  const k = Math.min(Math.floor(time), last);
+  const fraction = time - k; // how far into the next step
+  const frame = frames?.[k];
+  const next = fraction > 0 ? frames[k + 1] : null;
+  const shown = next ?? frame; // the step being carried out
+  const eased = fraction * fraction * (3 - 2 * fraction);
+
+  layer.robots.forEach((g, i) => {
+    let [x, y] = center(frame ? frame.positions[i] : region.robots[i]);
+    if (next) {
+      const [x2, y2] = center(next.positions[i]);
+      if (next.direction && next.positions[i] === frame.positions[i]) {
+        const { dr, dc } = Day10.DIRECTIONS[next.direction]; // bump into the wall
+        const bump = 0.16 * Math.sin(Math.PI * fraction);
+        x += dc * bump; y += dr * bump;
+      } else {
+        x += (x2 - x) * eased; y += (y2 - y) * eased;
+      }
+    }
+    g.setAttribute("transform", `translate(${x} ${y})`);
+  });
+
+  layer.routes.replaceChildren();
+  const owner = new Map();
+  const settled = next && fraction >= 0.5 ? next : frame;
+  if (part === 1 && settled) {
+    settled.routes.forEach((route, i) => {
+      owner.set(route[route.length - 1], i);
+      if (route.length > 1) {
+        el("polyline", { points: route.map((p) => center(p).join()).join(" "), stroke: color(i) }, layer.routes);
+      }
+    });
+  } else if (part === 2 && frame) {
+    frame.positions.forEach((p, i) => region.tiles[p] === "S" && owner.set(p, i));
+  }
+  layer.shelters.forEach((g, s) => {
+    const i = owner.get(region.shelters[s]);
+    g.setAttribute("color", i === undefined ? "var(--ink-soft)" : color(i));
+    g.lastChild.textContent = part === 1 && i !== undefined ? i + 1 : "";
+  });
+
+  const trading = shown?.kind === "trade";
+  layer.link.setAttribute("visibility", trading ? "visible" : "hidden");
+  if (trading) {
+    const [[x1, y1], [x2, y2]] = shown.robots.map((i) => center(shown.positions[i]));
+    for (const [name, v] of Object.entries({ x1, y1, x2, y2 })) layer.link.setAttribute(name, v);
+  }
+
+  if (!frames) return;
+  $("scrub").value = time;
+  $("play").textContent = playing ? "Pause" : time >= last && last > 0 ? "Replay" : "Play";
+  $("count").innerHTML = `<b>${shown.count}</b> of ${frames[last].count} instructions`;
+  $("message").textContent = describe(shown, frame, k === last);
+  if (part === 2) {
+    $("tape").replaceChildren(...[...plan.instructions].map((d, n) => {
+      const span = document.createElement("span");
+      span.textContent = ARROWS[d];
+      span.className = n + 1 === shown.count ? "now" : n < shown.count ? "done" : "";
+      return span;
+    }));
+  }
+}
+
+function describe(shown, before, finished) {
+  if (finished) return "Every robot is on a shelter.";
+  if (shown.kind === "trade") {
+    const [i, j] = shown.robots.map((robot) => robot + 1);
+    return `Robot ${j} is in the way of robot ${i}, so they trade shelters. This is free.`;
+  }
+  if (shown.kind === "broadcast") {
+    const name = `Everyone ${Day10.DIRECTIONS[shown.direction].name}.`;
+    if (shown === before) return name;
+    const blocked = shown.positions.filter((p, i) => p === before.positions[i]).length;
+    return blocked ? `${name} ${blocked} blocked.` : name;
+  }
+  return "";
+}
+
+/* ---------- State ---------- */
+function refresh({ autoplay = false } = {}) {
+  let problem = null;
+  plan = null; time = 0;
+  region = Day10.parseRegion(regions[index]);
+  try {
+    if (part === 2 && !Day10.robotsSeparate(region)) {
+      problem = "Some robots can reach each other here. The puzzle does not say what a broadcast does " +
+        "when robots collide, so part 2 needs a map that keeps them in separate rooms.";
+    } else {
+      plan = part === 1 ? Day10.solvePart1(region) : Day10.solvePart2(region);
+      if (!plan) problem = part === 1 ? "There are not enough shelters that the robots can reach."
+        : "No broadcast puts every robot on a shelter at the same time.";
+    }
+  } catch (e) { problem = e.message; }
+  const steps = plan ? plan.frames.length - 1 : 0;
+  playing = autoplay && steps > 0;
+  $("scrub").max = steps;
+  for (const id of ["play", "back", "forward", "scrub"]) $(id).disabled = steps === 0;
+  $("explain").textContent = EXPLAIN[part];
+  for (const n of [1, 2]) {
+    $(`part${n}`).setAttribute("aria-selected", part === n);
+    $(`part${n}`).tabIndex = part === n ? 0 : -1;
+  }
+  $("stage").setAttribute("aria-labelledby", `part${part}`);
+  $("tape").replaceChildren();
+  $("problem").hidden = !problem;
+  $("reason").textContent = problem ?? "";
+  $("player").hidden = !plan;
+  $("regions").hidden = regions.length < 2;
+  $("region").textContent = `Region ${index + 1} of ${regions.length}`;
+  drawMap();
+  drawFrame();
+}
+function load(maps) {
+  regions = maps;
+  index = 0;
+  $("upload-error").hidden = true;
+  refresh();
+}
+function seek(t) {
+  playing = false;
+  time = Math.max(0, Math.min(t, plan ? plan.frames.length - 1 : 0));
+  drawFrame();
+}
+function choosePart(n) { part = n; refresh(); }
+
+let previousTick = 0;
+requestAnimationFrame(function tick(now) {
+  if (playing) {
+    const end = plan.frames.length - 1;
+    time = Math.min(end, time + (Math.min(now - previousTick, 100) / 1000) * Number($("speed").value));
+    if (time >= end) playing = false;
+    drawFrame();
+  }
+  previousTick = now;
+  requestAnimationFrame(tick);
+});
+
+/* ---------- Controls ---------- */
+for (const n of [1, 2]) {
+  $(`part${n}`).onclick = () => choosePart(n);
+  $(`part${n}`).onkeydown = (e) => {
+    if (!/^Arrow(Left|Right)$/.test(e.key)) return;
+    choosePart(3 - n);
+    $(`part${part}`).focus();
+  };
+}
+$("play").onclick = () => {
+  if (!playing && time >= plan.frames.length - 1) time = 0;
+  playing = !playing;
+  drawFrame();
+};
+$("back").onclick = () => seek(Math.ceil(time) - 1);
+$("forward").onclick = () => seek(Math.floor(time) + 1);
+$("scrub").oninput = (e) => seek(Number(e.target.value));
+$("previous").onclick = () => { index = (index + regions.length - 1) % regions.length; refresh(); };
+$("next").onclick = () => { index = (index + 1) % regions.length; refresh(); };
+
+for (const name of Object.keys(Day10.MAPS)) $("maps").append(new Option(name, name));
+$("maps").onchange = () => {
+  const name = $("maps").value;
+  load(name === UPLOAD ? uploaded : [Day10.MAPS[name]]);
+};
+$("random").onclick = () => {
+  let map; // one that works for both parts
+  do map = Day10.randomMap(Math.random, { rooms: 3, perRoom: 1, roomWidth: 7, roomHeight: 7 });
+  while (!Day10.solvePart2(Day10.parseRegion(map)));
+  $("maps").selectedIndex = -1;
+  load([map]);
+};
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  $("file").value = ""; // so that choosing the same file again counts as a change
+  if (!file) return;
+  try {
+    const maps = Day10.parseRegions(await file.text());
+    uploaded = maps;
+    $("maps").querySelector(`[value=${UPLOAD}]`)?.remove();
+    $("maps").append(new Option(file.name, UPLOAD));
+    $("maps").value = UPLOAD;
+    load(maps);
+  } catch (e) {
+    $("upload-reason").textContent = `${file.name}: ${e.message}`;
+    $("upload-error").hidden = false;
+  }
+};
+
+refresh({ autoplay: !matchMedia("(prefers-reduced-motion: reduce)").matches });
+</script>
+</body>
+</html>

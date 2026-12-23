@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Advent of Code 2026</title>
+<meta name="description" content="Interactive visualizations of Advent of Code 2026 puzzles.">
+<script src="fjord/theme.js"></script>
+<link rel="stylesheet" href="fjord/tokens.css">
+<link rel="stylesheet" href="fjord/bundle.css">
+<style>
+  body { margin: 0; }
+  main { max-width: 1040px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-8);
+    display: grid; gap: var(--space-6); grid-template-columns: minmax(0, 1fr); }
+  .fj-scene { height: clamp(170px, 30vw, 300px); }
+  .fj-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+  .fj-badge { justify-self: start; }
+</style>
+</head>
+<body class="fj">
+<svg class="fj-scene" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A red boathouse on a fjord, below layered mountains">
+<rect width="1200" height="420" fill="var(--page)"/><circle cx="612" cy="104" r="42" fill="var(--copper)"/>
+<path d="M0 210 130 120l70 42 118-104 96 92 74-40 122 98 108-76 92 70 116-120 124 116 90-54 60 50v216H0z" fill="var(--ramp-1)"/>
+<path d="M0 262 96 196l92 60 148-128 60 46 44-22 156 128 128-92 74 52 150-110 118 104 134-60v246H0z" fill="var(--ramp-2)"/>
+<path d="m336 128 60 46 44-22-22 48-26-16-20 30-28-40-30 14zM948 130l54 48-26-6-18 24-22-26-30 10z" fill="var(--page)"/>
+<rect y="300" width="1200" height="120" fill="var(--scene-water)"/>
+<path d="M0 238c90 8 170 34 250 66H0zM1200 196c-150 20-250 62-360 106h360z" fill="var(--scene-hill)"/>
+<g fill="var(--scene-hill)"><path d="m40 250 16-62 16 62zM76 262l18-74 18 74zM118 272l14-56 14 56zM156 284l12-46 12 46zM1064 246l20-84 20 84zM1106 240l16-66 16 66zM1022 262l16-64 16 64zM986 274l13-50 13 50zM1146 236l18-80 18 80z"/></g>
+<path d="M286 250h118v56H286z" fill="var(--barn)"/><path d="m276 254 69-44 69 44z" fill="var(--ink)"/><path d="M322 268h46v38h-46z" fill="var(--page)"/><path d="M345 268v38M322 287h46" stroke="var(--barn)" stroke-width="3"/>
+<path d="M270 304h160v7H270zM282 311h6v14h-6zM410 311h6v14h-6z" fill="var(--ink)"/>
+<g fill="var(--barn)" opacity=".45"><rect x="290" y="332" width="110" height="7" rx="3.5"/><rect x="304" y="350" width="82" height="6" rx="3"/><rect x="322" y="368" width="48" height="5" rx="2.5"/></g>
+<g fill="var(--copper)" opacity=".75"><rect x="573" y="326" width="78" height="7" rx="3.5"/><rect x="588" y="346" width="48" height="6" rx="3"/><rect x="600" y="366" width="24" height="5" rx="2.5"/></g>
+<g fill="var(--page)" opacity=".4"><rect x="730" y="338" width="130" height="4" rx="2"/><rect x="790" y="366" width="90" height="4" rx="2"/><rect x="120" y="376" width="110" height="4" rx="2"/><rect x="960" y="352" width="150" height="4" rx="2"/><rect x="1040" y="386" width="80" height="4" rx="2"/></g></svg>
+<main>
+  <h1 class="fj-display">Advent of Code 2026</h1>
+  <p class="fj-lead">Puzzles solved in Lean, with proofs, and drawn here so you can watch them run.</p>
+  <div class="fj-grid">
+<!-- days: build.js puts a card for each day here -->
+  </div>
+</main>
+</body>
+</html>

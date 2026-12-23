@@ -1,0 +1,124 @@
+/* Fjord — generated from tokens.json */
+@font-face{font-family:"Schibsted Grotesk";src:url("fonts/SchibstedGrotesk.woff2") format("woff2");font-weight:400 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Serif 4";src:url("fonts/SourceSerif4.woff2") format("woff2");font-weight:200 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Serif 4";src:url("fonts/SourceSerif4-Italic.woff2") format("woff2");font-weight:200 900;font-style:italic;font-display:swap}
+@font-face{font-family:"Fira Code";src:url("fonts/FiraCode.woff2") format("woff2");font-weight:300 700;font-style:normal;font-display:swap}
+:root, [data-theme="light"] {
+  --page: #f7fbfc;
+  --panel: #e8f1f6;
+  --border: #c0d1da;
+  --border-strong: #617c8c;
+  --ink: #09293f;
+  --ink-soft: #3b5669;
+  --water: #005e90;
+  --heather: #4a237a;
+  --lupine: #863668;
+  --barn: #950006;
+  --copper: #a35400;
+  --spruce: #005130;
+  --water-tint: #e2eef3;
+  --heather-tint: #e8e9f1;
+  --lupine-tint: #edeaef;
+  --barn-tint: #efe6e7;
+  --copper-tint: #f0ede7;
+  --spruce-tint: #e2edeb;
+  --on-accent: #f7fbfc;
+  --link: var(--water);
+  --focus: var(--copper);
+  --info: var(--water);
+  --success: var(--spruce);
+  --warning: var(--copper);
+  --danger: var(--barn);
+  --code-keyword: var(--water);
+  --code-field: var(--heather);
+  --code-constant: var(--lupine);
+  --code-error: var(--barn);
+  --code-variable: var(--copper);
+  --code-string: var(--spruce);
+  --code-comment: var(--ink-soft);
+  --chart-1: #0072aa;
+  --chart-2: #cc6a00;
+  --chart-3: #239b6b;
+  --chart-4: #915fd8;
+  --chart-5: #c63830;
+  --chart-6: #c676a5;
+  --ramp-1: #d7ebfa;
+  --ramp-2: #a8d1ee;
+  --ramp-3: #78b2db;
+  --ramp-4: #3079a8;
+  --ramp-5: #125d8a;
+  --ramp-6: #00426a;
+  --on-ramp-low: #09293f;
+  --on-ramp-high: #ffffff;
+  --scene-hill: #005130;
+  --scene-water: #78b2db;
+  --shadow-float: 0 2px 6px #09293f1f, 0 12px 32px #09293f29;
+}
+[data-theme="dark"] {
+  --page: #102230;
+  --panel: #192e3e;
+  --border: #395366;
+  --border-strong: #6c8b9e;
+  --ink: #e2edf2;
+  --ink-soft: #a2b8c4;
+  --water: #55b2f4;
+  --heather: #d6c2fe;
+  --lupine: #df6fb3;
+  --barn: #ff6153;
+  --copper: #ffa25b;
+  --spruce: #72dca2;
+  --water-tint: #183348;
+  --heather-tint: #283549;
+  --lupine-tint: #292b40;
+  --barn-tint: #2d2a34;
+  --copper-tint: #2d3135;
+  --spruce-tint: #1c383e;
+  --on-accent: #102230;
+  --link: var(--water);
+  --focus: var(--copper);
+  --info: var(--water);
+  --success: var(--spruce);
+  --warning: var(--copper);
+  --danger: var(--barn);
+  --code-keyword: var(--water);
+  --code-field: var(--heather);
+  --code-constant: var(--lupine);
+  --code-error: var(--barn);
+  --code-variable: var(--copper);
+  --code-string: var(--spruce);
+  --code-comment: var(--ink-soft);
+  --chart-1: #0072aa;
+  --chart-2: #cc6a00;
+  --chart-3: #239b6b;
+  --chart-4: #915fd8;
+  --chart-5: #c63830;
+  --chart-6: #c676a5;
+  --ramp-1: #253541;
+  --ramp-2: #2c516b;
+  --ramp-3: #356f95;
+  --ramp-4: #478ebc;
+  --ramp-5: #66b0e3;
+  --ramp-6: #95d3ff;
+  --on-ramp-low: #e2edf2;
+  --on-ramp-high: #071722;
+  --scene-hill: #1f4a45;
+  --scene-water: #2c516b;
+  --shadow-float: 0 2px 6px #00000066, 0 12px 32px #00000080;
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+  --radius-sm: 3px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+  --font-sans: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-mono: "Fira Code", Menlo, Consolas, monospace;
+}
