@@ -1,10 +1,10 @@
-# Publish visualizations/ to GitHub Pages.
+# Publish visualizations/ to GitHub Pages. The pages quote the Lean, so they depend on AoC/ too.
 name: Pages
 
 on:
   push:
     branches: [main]
-    paths: ["visualizations/**", ".github/workflows/pages.yml"]
+    paths: ["visualizations/**", "AoC/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

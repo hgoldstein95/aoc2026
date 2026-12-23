@@ -1,0 +1,27 @@
+/* The "Notes on Correctness" at the bottom of every visualization. */
+.notes { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); padding: var(--space-2) 0 var(--space-5); }
+.notes h3:not(:first-child) { margin-top: var(--space-4); }
+
+/* A statement in English and in Lean. Parts with the same data-match mean the same thing. */
+.matched { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+.matched .english { font-size: 20px; line-height: 1.75; }
+.matched [data-match] { border-bottom: 3px solid var(--match); border-radius: 2px 2px 0 0; padding: 1px 1px 0;
+  transition: background .15s; }
+.matched [data-match].on { background: color-mix(in srgb, var(--match) 28%, transparent); }
+[data-match="1"] { --match: var(--water); }
+[data-match="2"] { --match: var(--chart-2); }
+[data-match="3"] { --match: var(--chart-3); }
+[data-match="4"] { --match: var(--chart-4); }
+.matched pre { line-height: 2; }
+@media (max-width: 640px) {
+  .matched pre { white-space: pre-wrap; font-size: 13px; }
+}
+
+/* How many lines of Lean there are of each kind. build.js fills this in. */
+.proportions { display: flex; gap: 2px; height: 16px; border-radius: var(--radius-sm); overflow: hidden; }
+.proportions i { flex: var(--lines) 0 0; background: var(--part); }
+.key { display: flex; flex-wrap: wrap; gap: 4px var(--space-5); margin-top: var(--space-2); }
+.key i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 2px; background: var(--part); }
+.part-spec { --part: var(--ramp-3); }
+.part-solver { --part: var(--ramp-4); }
+.part-proofs { --part: var(--ramp-6); }

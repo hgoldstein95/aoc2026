@@ -1,7 +1,7 @@
 # Visualizations
 
 A static website, published to GitHub Pages by `.github/workflows/pages.yml` whenever
-`visualizations/` changes on `main`. Build it into `_site/` and look at it with:
+`visualizations/` or `AoC/` changes on `main`. Build it into `_site/` and look at it with:
 
 ```bash
 node visualizations/build.js && python3 -m http.server -d _site
@@ -10,6 +10,8 @@ node visualizations/build.js && python3 -m http.server -d _site
 - `index.html`: the front page. The build adds a card for each day.
 - `fjord/`: the Fjord design system. `tokens.css`, `bundle.css` and `fonts/` are copies, so
   change them in Fjord and copy them again. The fonts are under the SIL Open Font License.
+- `notes/`: the styles and script for the "Notes on Correctness" on every page.
+- `lean.js`: reads `AoC/DayNN.lean` for the build, to check the notes against it.
 - `dayNN/index.html`: a visualization. Its `<title>` and `<meta name="description">` become
   its card. Other files are only published if they are in `dayNN/assets/`.
 
@@ -17,6 +19,27 @@ Every push to `main` and every pull request runs the tests below, with a fixed s
 (`.github/workflows/check.yml`). Add a new page's test there too.
 
 The website is public, so never put puzzle inputs or puzzle text in a page.
+
+## Notes on Correctness
+
+Every page ends with these notes in a drop-down, for readers who do not know Lean:
+
+1. **What We Proved**: one main theorem and the definition that it relies on, each in English
+   and in Lean. Parts that mean the same thing have the same `data-match` number, and so the
+   same color. Mention other theorems in a sentence.
+2. **What the Proofs Cover**: what the solver does differently from the specification, and why
+   that is safe. Then a bar with the lines of Lean.
+3. **How This Page Is Tested**: what the test compares, and what it can miss.
+
+The build fails if a quote is not a whole definition, or the whole statement of a theorem, in
+`AoC/DayNN.lean`. Line breaks can be different. It cannot check the English, so read that again
+whenever a quote changes.
+
+The build replaces `<!-- lean-lines -->` with the bar. Comments, blank lines, imports and
+examples do not count. Theorems and private declarations count as proofs, and everything else
+depends on the heading above it: "spec", "proof" or "theorem", and otherwise the solver. If a
+part of the specification is under another heading, name it:
+`<!-- lean-lines: also spec Joined, IsLoopRepair -->`.
 
 ## Day 4
 

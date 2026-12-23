@@ -8,6 +8,7 @@
 <script src="../fjord/theme.js"></script>
 <link rel="stylesheet" href="../fjord/tokens.css">
 <link rel="stylesheet" href="../fjord/bundle.css">
+<link rel="stylesheet" href="../notes/notes.css">
 <style>
   body { margin: 0; }
   main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
@@ -26,7 +27,6 @@
   .labeled { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
   #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
   #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
-  .fj-fold > p { max-width: none; }
   @media (max-width: 600px) {
     #board { height: 46vh; }
     #status { display: grid; gap: 0; min-height: 96px; align-content: start; }
@@ -47,6 +47,7 @@
     <button id="random" class="fj-btn secondary">Random Tangle</button>
     <input id="file" type="file" accept=".txt,text/plain">
     <label for="file" class="fj-btn secondary">Upload Input</label>
+    <span class="fj-small fj-soft">Files stay in your browser.</span>
   </div>
   <div id="upload-error" class="fj-note danger" role="alert" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
@@ -80,25 +81,57 @@
       </div>
     </div>
   </div>
-  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
 
   <details class="fj-fold">
-    <summary>How do we know this is the right grid?</summary>
-    <p>Once the grid is untangled, it is easy to check: it has to be square, use every light once, and have
-      exactly the wires we were given. The harder question is whether another grid could fit the same
-      wires.</p>
-    <p>The original solution is written in Lean, a language that can also check proofs. We proved that if the
-      wires can be untangled, then it finds a way, and that every other way is a turn or flip of the same
-      grid. So the light in the middle is always the same, and Part 2 only has to try eight ways to hang
-      it.</p>
-    <p>This page has its own solver in JavaScript. That one is not proved correct. Instead, we test it against
-      the Lean solution on many random tangles. Its grid must be a turn or flip of the one from Lean, and both
-      must find the same middle light and the same place for the light in Part 2. They must also reject the
-      same wires.</p>
-    <p>The difference is in what each method covers. The proof holds for every set of wires, while the tests
-      only vouch for the ones they tried, so a rare bug could still slip through. The tests also do not check
-      the drawing code.</p>
+    <summary>Notes on Correctness</summary>
+    <div class="notes">
+      <h3 class="fj-subheading">What We Proved</h3>
+      <p>The original solution is written in Lean, a language that can also check proofs. If there is at
+        least one wire, it either returns an untangled grid or says that there is none, and we proved that
+        it is right both times. We also proved that there is only one answer, apart from turning and
+        flipping it. This is that theorem, in English and in Lean. Matching parts have the same color.</p>
+      <div class="matched">
+        <p class="english">For <span data-match="1">any wires, if there is at least one</span>, and
+          <span data-match="2">any grid that untangles them</span>, <span data-match="3">another grid
+          untangles them too</span> exactly when <span data-match="4">it is one of the 8 ways to turn or
+          flip the first</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">theorem</span> <span class="c-def">isUntangling_iff_mem_orientations</span>
+    <span data-match="1">{wires : List Wire} (hw : wires ≠ [])</span>
+    <span data-match="2">{grid : Grid} (h : IsUntangling wires grid)</span> (grid' : Grid) :
+  <span data-match="3">IsUntangling wires grid'</span> ↔ <span data-match="4">grid' ∈ orientations grid</span></pre></div>
+      </div>
+      <p>The theorem relies on <code>IsUntangling</code>, which says what an untangled grid is:</p>
+      <div class="matched">
+        <p class="english"><span data-match="1">The grid is square</span>, <span data-match="2">no light
+          appears twice</span>, and <span data-match="3">its wires are exactly the ones we were
+          given</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">structure</span> <span class="c-def">IsUntangling</span> (wires : List Wire) (grid : Grid) : Prop <span class="c-keyword">where</span>
+  <span data-match="1">square : ∀ row ∈ grid, row.length = grid.length</span>
+  <span data-match="2">distinct : grid.flatten.Nodup</span>
+  <span data-match="3">same_wires : wires.toFinset = (gridWires grid).toFinset</span></pre></div>
+      </div>
+      <p><code>gridWires</code> lists a wire between each light and the next one in its row, and between
+        each light and the one below it.</p>
+
+      <h3 class="fj-subheading">What the Proofs Cover</h3>
+      <p>It is easy to check that a finished grid is right, and the solver does that before it returns one.
+        The proofs also have to cover the other direction: if the wires can be untangled at all, then starting
+        from a corner, walking along one edge, and filling in the rows below it always works. They show too that a corner and the light after it decide the rest of the grid. So the only choices are
+        which corner to start from and which way to walk, and there are no other grids. That is why every
+        untangling has the same light in the middle, if it has a middle, and why Part 2 only has to try 8
+        grids.</p>
+      <!-- lean-lines -->
+
+      <h3 class="fj-subheading">How This Page Is Tested</h3>
+      <p>This page has its own solver in JavaScript. That one is not proved correct. Instead, we test it
+        against the Lean solution on many random tangles. Its grid must be a turn or flip of the one from
+        Lean, and both must find the same middle light and the same place for the light in Part 2. They must
+        also reject the same wires.</p>
+      <p>The proofs hold for every set of wires, but the tests only vouch for the ones they tried, so a rare
+        bug could still slip through. The tests also do not check the drawing code.</p>
+    </div>
   </details>
+  <p class="fj-small fj-soft">This page was written by Claude, with human guidance.</p>
 </main>
 <script id="solver">
 // Day 6, solved in a way that can be animated: the solver returns the whole grid, and what
@@ -680,5 +713,6 @@ $("file").onchange = async () => {
 
 start(Object.values(Day06.BUILT_IN)[0]());
 </script>
+<script src="../notes/notes.js"></script>
 </body>
 </html>

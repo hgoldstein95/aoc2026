@@ -8,6 +8,7 @@
 <script src="../fjord/theme.js"></script>
 <link rel="stylesheet" href="../fjord/tokens.css">
 <link rel="stylesheet" href="../fjord/bundle.css">
+<link rel="stylesheet" href="../notes/notes.css">
 <style>
   body { margin: 0; }
   main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
@@ -26,7 +27,6 @@
   .labeled { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
   #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
   #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
-  .fj-fold > p { max-width: none; }
   @media (max-width: 600px) {
     #board { height: 46vh; }
     #status { display: grid; gap: 0; min-height: 96px; align-content: start; }
@@ -47,6 +47,7 @@
     <button id="random" class="fj-btn secondary">Random Barcode</button>
     <input id="file" type="file" accept=".txt,text/plain">
     <label for="file" class="fj-btn secondary">Upload Input</label>
+    <span class="fj-small fj-soft">Files stay in your browser.</span>
   </div>
   <div id="upload-error" class="fj-note danger" role="alert" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
@@ -80,24 +81,56 @@
       </div>
     </div>
   </div>
-  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
 
   <details class="fj-fold">
-    <summary>How do we know this is the fewest instructions?</summary>
-    <p>If the printer has some number of instructions, then tiles in the same column always come from the same
-      instruction. So a column with two colors rules that number out. If no column has two, we can read the
-      instructions off the columns. We try every number in order, so the first that works is the smallest.</p>
-    <p>The original solution is written in Lean, a language that can also check proofs. We proved that its
-      answer is the length of the shortest instructions that reproduce the barcode, for every barcode with at
-      least one color.</p>
-    <p>This page has its own solver in JavaScript, which also counts the columns that conflict. That one is
-      not proved correct. Instead, we test it against the Lean solution on many random barcodes. Both must
-      agree on the answer, on which numbers of instructions work, and on every count of conflicts. Lean also
-      checks that the instructions reproduce the barcode.</p>
-    <p>The difference is in what each method covers. The proof holds for every barcode, while the tests only
-      vouch for the ones they tried, so a rare bug could still slip through. The tests also do not check the
-      drawing code.</p>
+    <summary>Notes on Correctness</summary>
+    <div class="notes">
+      <h3 class="fj-subheading">What We Proved</h3>
+      <p>The original solution is written in Lean, a language that can also check proofs. This is the main
+        theorem, in English and in Lean. Matching parts have the same color.</p>
+      <div class="matched">
+        <p class="english"><span data-match="1">For every barcode that is not empty</span>,
+          <span data-match="2">the smallest</span> <span data-match="3">length of any instructions that
+          reproduce the barcode</span> is <span data-match="4">the solver’s answer</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">theorem</span> <span class="c-def">fewestInstructions_isLeast</span> <span data-match="1">(barcode : Barcode) (h : barcode ≠ [])</span> :
+  <span data-match="2">IsLeast</span> <span data-match="3">{k | ∃ instructions, instructions.length = k ∧</span>
+      <span data-match="3">Reproduces instructions barcode}</span>
+    <span data-match="4">(fewestInstructions barcode)</span></pre></div>
+      </div>
+      <p>The theorem relies on <code>Reproduces</code>, which says when instructions fit a damaged
+        barcode:</p>
+      <div class="matched">
+        <p class="english"><span data-match="1">There is at least one instruction</span>, and
+          <span data-match="2">every position</span> is either <span data-match="3">unreadable</span> or
+          <span data-match="4">shows the color that gets printed there</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">def</span> <span class="c-def">Reproduces</span> (instructions : List Color) (barcode : Barcode) : Prop :=
+  <span data-match="1">instructions ≠ []</span> ∧
+    <span data-match="2">∀ i (_ : i &lt; barcode.length)</span>,
+      <span data-match="3">barcode[i] = none</span> ∨ <span data-match="4">barcode[i] = printedAt instructions i</span></pre></div>
+      </div>
+      <p><code>printedAt</code> is the color that the printer puts at a position. It starts the instructions
+        over each time it runs out of them. Part 2 uses the same theorem, for all of the lines joined into
+        one barcode.</p>
+
+      <h3 class="fj-subheading">What the Proofs Cover</h3>
+      <p>The solver does not try every list of instructions. If the printer has some number of instructions,
+        then we can cut the barcode into rows of that length, and tiles in the same column always come from
+        the same instruction. So for each number, the solver only checks whether a column has two colors.
+        The proofs show that this check is right in both directions: two colors in a column rule that number
+        out, and if no column has two, then the instructions can be read off the columns. The solver tries
+        the numbers in order, so the first that works is the smallest.</p>
+      <!-- lean-lines -->
+
+      <h3 class="fj-subheading">How This Page Is Tested</h3>
+      <p>This page has its own solver in JavaScript, which also counts the columns that conflict. That one
+        is not proved correct. Instead, we test it against the Lean solution on many random barcodes. Both
+        must agree on the answer, on which numbers of instructions work, and on every count of conflicts.
+        Lean also checks that the instructions reproduce the barcode.</p>
+      <p>The proofs hold for every barcode, but the tests only vouch for the ones they tried, so a rare bug
+        could still slip through. The tests also do not check the drawing code.</p>
+    </div>
   </details>
+  <p class="fj-small fj-soft">This page was written by Claude, with human guidance.</p>
 </main>
 <script id="solver">
 // Day 4, solved in a way that can be animated: the solver returns what happens for every number
@@ -505,5 +538,6 @@ $("file").onchange = async () => {
 
 start(Object.values(Day04.BUILT_IN)[0]());
 </script>
+<script src="../notes/notes.js"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@
 <script src="../fjord/theme.js"></script>
 <link rel="stylesheet" href="../fjord/tokens.css">
 <link rel="stylesheet" href="../fjord/bundle.css">
+<link rel="stylesheet" href="../notes/notes.css">
 <style>
   body { margin: 0; }
   main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
@@ -32,7 +33,6 @@
   #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
   #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
   #message b { font-family: var(--font-mono); font-variant-ligatures: none; overflow-wrap: anywhere; }
-  .fj-fold > p { max-width: none; }
   /* On a phone, leave as much room as possible for the drawing. */
   @media (max-width: 600px) {
     #player { gap: var(--space-2); padding: var(--space-2) 0; }
@@ -59,6 +59,7 @@
     <button id="random" class="fj-btn secondary">Random Seed</button>
     <input id="file" type="file" accept=".txt,text/plain">
     <label for="file" class="fj-btn secondary">Upload Input</label>
+    <span class="fj-small fj-soft">Files stay in your browser.</span>
   </div>
   <div id="upload-error" class="fj-note danger" role="alert" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
@@ -93,23 +94,53 @@
       </div>
     </div>
   </div>
-  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
 
   <details class="fj-fold">
-    <summary>How do we know this is the right password?</summary>
-    <p>Part 1 can follow the puzzle’s rules directly. Part 2 cannot, because the string would have over 100
-      trillion letters. It works out which step added a letter, and so which earlier letter it was copied
-      from, and repeats that until it reaches the seed.</p>
-    <p>The original solution is written in Lean, a language that can also check proofs. We proved that tracing
-      letters back gives the same password as building the string, for every seed with at least two letters
-      and every password position.</p>
-    <p>This page has its own solver in JavaScript, which records every step for the animation. That one is not
-      proved correct. Instead, we test it against the Lean solution on many random seeds. Both must give the
-      same password, copy every letter from the same place, and trace it back through the same positions.</p>
-    <p>The difference is in what each method covers. The proof holds for every seed, while the tests only vouch
-      for the ones they tried, so a rare bug could still slip through. The tests also do not check the drawing
-      code.</p>
+    <summary>Notes on Correctness</summary>
+    <div class="notes">
+      <h3 class="fj-subheading">What We Proved</h3>
+      <p>The original solution is written in Lean, a language that can also check proofs. For Part 1, it
+        builds the string by following the puzzle’s rules, and we use that as the specification for both
+        parts. For Part 2, it traces letters back to the seed instead. This theorem says that both ways give
+        the same password, in English and in Lean. Matching parts have the same color.</p>
+      <div class="matched">
+        <p class="english">For <span data-match="1">any seed, start, and length</span>,
+          <span data-match="2">if the seed has at least two letters</span>, then
+          <span data-match="3">tracing the letters back</span> gives <span data-match="4">the same password
+          as building the string</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">theorem</span> <span class="c-def">tracePassword_eq_password</span>
+    <span data-match="1">{parameters : Parameters}</span> <span data-match="2">(h : seedLongEnough parameters)</span> :
+  <span data-match="3">tracePassword parameters</span> <span data-match="4">= password parameters</span></pre></div>
+      </div>
+      <p><code>password</code> builds the string one step at a time, and then reads the password out of it.
+        This is a single step:</p>
+      <div class="matched">
+        <p class="english">Step <i>n</i> <span data-match="1">keeps the string so far</span>, and adds
+          <span data-match="2">the <i>n</i> letters starting at the <i>n</i>th</span>,
+          <span data-match="3">reversed</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">def</span> <span class="c-def">step</span> (n : ℕ) (letters : List Char) : List Char :=
+  <span data-match="1">letters ++</span> (<span data-match="2">(letters.drop (n - 1)).take n</span>)<span data-match="3">.reverse</span></pre></div>
+      </div>
+
+      <h3 class="fj-subheading">What the Proofs Cover</h3>
+      <p>In Part 2, the string would have over 100 trillion letters. So the solver works out which step
+        added a letter, and so which earlier letter it was copied from, and repeats that until it reaches
+        the seed. It finds the step with a formula that uses a square root. The proofs show that the formula
+        always finds the right step, that the letter really was copied from there, and that no later step
+        changes it.</p>
+      <!-- lean-lines -->
+
+      <h3 class="fj-subheading">How This Page Is Tested</h3>
+      <p>This page has its own solver in JavaScript, which records every step for the animation. That one is
+        not proved correct. Instead, we test it against the Lean solution on many random seeds. Both must
+        give the same password, copy every letter from the same place, and trace it back through the same
+        positions.</p>
+      <p>The proofs hold for every seed with at least two letters, but the tests only vouch for the ones
+        they tried, so a rare bug could still slip through. The tests also do not check the drawing
+        code.</p>
+    </div>
   </details>
+  <p class="fj-small fj-soft">This page was written by Claude, with human guidance.</p>
 </main>
 <script id="solver">
 // Day 8, solved in a way that can be animated: both solvers return where every letter was
@@ -670,5 +701,6 @@ $("file").onchange = async () => {
 
 refresh({ autoplay: !matchMedia("(prefers-reduced-motion: reduce)").matches });
 </script>
+<script src="../notes/notes.js"></script>
 </body>
 </html>

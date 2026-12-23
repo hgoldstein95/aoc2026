@@ -8,6 +8,7 @@
 <script src="../fjord/theme.js"></script>
 <link rel="stylesheet" href="../fjord/tokens.css">
 <link rel="stylesheet" href="../fjord/bundle.css">
+<link rel="stylesheet" href="../notes/notes.css">
 <style>
   body { margin: 0; }
   main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
@@ -30,7 +31,6 @@
   #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
   #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
   #regions { margin-left: auto; }
-  .fj-fold > p { max-width: none; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -44,6 +44,7 @@
     <button id="random" class="fj-btn secondary">Random Map</button>
     <input id="file" type="file" accept=".txt,text/plain">
     <label for="file" class="fj-btn secondary">Upload Input</label>
+    <span class="fj-small fj-soft">Files stay in your browser.</span>
     <span id="regions" class="fj-row" hidden>
       <button id="previous" class="fj-btn secondary small">Previous</button>
       <span id="region"></span>
@@ -83,28 +84,56 @@
       </div>
     </div>
   </div>
-  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
 
   <details class="fj-fold">
-    <summary>How do we know these plans are the shortest?</summary>
-    <p>The original solution is written in Lean, a language that can also check proofs. It starts from a
-      short specification: which moves are legal, and what it means for every robot to be on a shelter.
-      We proved that the solver matches it on every possible map. The count it gives can be achieved, no
-      smaller count can, and when it finds no answer, there is none.</p>
-    <p>Some of that is not obvious. The Part 1 solver ignores that robots can block each other. The proof
-      shows that this is safe: robots are interchangeable, so when one is in the way, the two can trade
-      shelters at no extra cost. The Part 2 solver searches all robots’ positions together, guided by how
-      far each robot is from its nearest shelter. The proof shows that this shortcut never makes it miss
-      a shorter plan.</p>
-    <p>The Lean solver only returns a count, so this page has its own solver in JavaScript, which records
-      every step. That one is not proved correct. Instead, we test it against the Lean solver on many
-      random maps. Both must give the same count, or agree that there is no plan. Lean also replays each
-      JavaScript plan using the rules from the specification. A plan that follows the rules and has the
-      proven smallest count must be one of the shortest.</p>
-    <p>The difference is in what each method covers. The proof holds for every map, while the tests only
-      vouch for the maps they tried, so a rare bug could still slip through. The tests also do not check
-      the drawing code.</p>
+    <summary>Notes on Correctness</summary>
+    <div class="notes">
+      <h3 class="fj-subheading">What We Proved</h3>
+      <p>The original solution is written in Lean, a language that can also check proofs. This is the main
+        theorem for Part 1, in English and in Lean. Matching parts have the same color.</p>
+      <div class="matched">
+        <p class="english"><span data-match="1">For every map and every number <i>n</i></span>,
+          <span data-match="2">the solver returns <i>n</i></span> exactly when
+          <span data-match="3"><i>n</i> is the smallest</span>
+          <span data-match="4">number of instructions that can move every robot onto a shelter</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">theorem</span> <span class="c-def">fewestInstructions_eq_some_iff</span>
+    <span data-match="1">(region : Region) (n : ℕ)</span> :
+  <span data-match="2">fewestInstructions region = some n</span> ↔
+    <span data-match="3">IsLeast</span> <span data-match="4">{m | CanFinishIn region m}</span> <span data-match="3">n</span></pre></div>
+      </div>
+      <p>The theorem relies on <code>CanFinishIn</code>, which says when <i>n</i> instructions are enough:</p>
+      <div class="matched">
+        <p class="english"><span data-match="1">There are final positions</span>,
+          <span data-match="2">all of them shelters</span>, that
+          <span data-match="3"><i>n</i> instructions can reach</span>
+          <span data-match="4">from where the robots start</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">def</span> <span class="c-def">CanFinishIn</span> (region : Region) (n : ℕ) : Prop :=
+  <span data-match="1">∃ final</span> <span data-match="2">⊆ region.shelters</span>,
+    <span data-match="3">Reaches region n</span> <span data-match="4">region.robots</span> <span data-match="1">final</span></pre></div>
+      </div>
+      <p><code>Reaches</code> is defined by the rules for a single instruction: it moves one robot one step, onto a
+        tile that is not a crystal and has no other robot on it.</p>
+      <p>Another theorem says that if the solver finds no answer, then there is none. Part 2 has the same two
+        theorems, with a definition where every instruction goes to all robots.</p>
+
+      <h3 class="fj-subheading">What the Proofs Cover</h3>
+      <p>The solver does not try every plan, so the proofs have to show that its shortcuts are safe. In Part 1, it
+        ignores that robots can block each other. That does not change the answer, because when one robot is in
+        the way of another, the two can trade shelters at no extra cost. In Part 2, it searches the positions of
+        all robots together, guided by how far each robot is from its nearest shelter. That never makes it miss a
+        shorter plan.</p>
+      <!-- lean-lines -->
+
+      <h3 class="fj-subheading">How This Page Is Tested</h3>
+      <p>The Lean solver only returns a count, so this page has its own solver in JavaScript, which records every
+        step. That one is not proved correct. Instead, we test it against the Lean solver on many random maps.
+        Both must give the same count, or agree that there is no plan. Lean also checks that each JavaScript plan
+        follows the rules.</p>
+      <p>The proofs hold for every map, but the tests only vouch for the maps they tried, so a rare bug could
+        still slip through. The tests also do not check the drawing code.</p>
+    </div>
   </details>
+  <p class="fj-small fj-soft">This page was written by Claude, with human guidance.</p>
 </main>
 <script id="solver">
 // Day 10, solved in a way that can be animated: both solvers return every step, not just
@@ -617,5 +646,6 @@ $("file").onchange = async () => {
 
 refresh({ autoplay: !matchMedia("(prefers-reduced-motion: reduce)").matches });
 </script>
+<script src="../notes/notes.js"></script>
 </body>
 </html>

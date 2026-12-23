@@ -8,6 +8,7 @@
 <script src="../fjord/theme.js"></script>
 <link rel="stylesheet" href="../fjord/tokens.css">
 <link rel="stylesheet" href="../fjord/bundle.css">
+<link rel="stylesheet" href="../notes/notes.css">
 <style>
   body { margin: 0; }
   main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
@@ -26,7 +27,6 @@
   .labeled { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
   #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
   #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
-  .fj-fold > p { max-width: none; }
   @media (max-width: 600px) {
     #map { height: 40vh; } /* so that the controls fit under it */
     #status { display: grid; gap: 0; min-height: 116px; align-content: start; }
@@ -47,6 +47,7 @@
     <button id="random" class="fj-btn secondary">Random Schematic</button>
     <input id="file" type="file" accept=".txt,text/plain">
     <label for="file" class="fj-btn secondary">Upload Input</label>
+    <span class="fj-small fj-soft">Files stay in your browser.</span>
   </div>
   <div id="upload-error" class="fj-note danger" role="alert" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
@@ -86,25 +87,57 @@
       </div>
     </div>
   </div>
-  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
 
   <details class="fj-fold">
-    <summary>How do we know this is the shortest path?</summary>
-    <p>The map is far too big to search. But there are only a few types of room, and a path can only enter
-      or leave a room at its edge. So for each type we find the distances between its doors, and use those
-      to find the distances for rooms one size up. Ten rounds of that cover the whole map.</p>
-    <p>The original solution is written in Lean, a language that can also check proofs. We proved that its
-      answer is the length of a shortest path across the fully expanded map, for every schematic. When it
-      finds no answer, there is no way across.</p>
-    <p>This page has its own solver in JavaScript, which also returns the path. That one is not proved
-      correct. Instead, we test it against the Lean solution on many random schematics. Both must find the
-      same distances for every room at every size. Lean also checks the path itself: every step has to be
-      between neighboring empty cells. On small maps it checks the whole path, and on huge ones it checks a
-      random sample of the steps.</p>
-    <p>The difference is in what each method covers. The proof holds for every schematic, while the tests
-      only vouch for the ones they tried, so a rare bug could still slip through. The tests also do not check
-      the drawing code.</p>
+    <summary>Notes on Correctness</summary>
+    <div class="notes">
+      <h3 class="fj-subheading">What We Proved</h3>
+      <p>The original solution is written in Lean, a language that can also check proofs. This is the main
+        theorem, in English and in Lean. Matching parts have the same color. The number <i>e</i> is how many
+        times the rooms are expanded.</p>
+      <div class="matched">
+        <p class="english"><span data-match="1">For every schematic, and all numbers <i>e</i> and
+          <i>d</i></span>, <span data-match="2">the solver returns <i>d</i></span> exactly when
+          <span data-match="3"><i>d</i> is the smallest</span> <span data-match="4">length of a path across
+          the map</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">theorem</span> <span class="c-def">fewestSteps_eq_some_iff</span> <span data-match="1">(s : Schematic n r) (e d : ℕ)</span> :
+  <span data-match="2">s.fewestSteps e = some d</span> ↔ <span data-match="3">IsLeast</span> <span data-match="4">(s.crossings e)</span> <span data-match="3">d</span></pre></div>
+      </div>
+      <p>The theorem relies on <code>crossings</code>, which has the lengths of all paths across the fully
+        expanded map:</p>
+      <div class="matched">
+        <p class="english"><span data-match="1">The length <i>d</i></span> of <span data-match="2">any path
+          through the map</span> that <span data-match="3">starts at an empty cell in the leftmost
+          column</span> and <span data-match="4">ends at an empty cell in the rightmost column</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">def</span> <span class="c-def">Schematic.crossings</span> (s : Schematic n r) (e : ℕ) : Set ℕ :=
+  <span data-match="1">{d |</span> ∃ a b, <span data-match="2">∃ p : (s.workshop e).Walk a b</span>,
+    <span data-match="3">s.isEmpty e a ∧ a.2 = 0</span> ∧
+    <span data-match="4">s.isEmpty e b ∧ b.2 + 1 = s.side e</span> ∧ <span data-match="1">p.length = d}</span></pre></div>
+      </div>
+      <p><code>workshop</code> is the expanded map, where each step goes between two empty cells that are
+        next to each other. Another theorem says that if the solver finds no answer, then there is no way
+        across.</p>
+
+      <h3 class="fj-subheading">What the Proofs Cover</h3>
+      <p>The map is far too big to search, so the solver never builds it. There are only a few types of
+        room, and a path can only enter or leave a room at its edge. So for each type, the solver finds the
+        distances between the cells on its edge, and uses those to find the distances for rooms one size up.
+        The proofs show that this gives the same distances as searching the whole map: every path can be cut
+        into pieces that each stay inside one smaller room, and the pieces can be replaced with the
+        distances already found.</p>
+      <!-- lean-lines -->
+
+      <h3 class="fj-subheading">How This Page Is Tested</h3>
+      <p>This page has its own solver in JavaScript, which also returns the path. That one is not proved
+        correct. Instead, we test it against the Lean solution on many random schematics. Both must find the
+        same distances for every room at every size. Lean also checks that each step of the path is between
+        neighboring empty cells. On small maps it checks the whole path, and on huge ones it checks a random
+        sample of the steps.</p>
+      <p>The proofs hold for every schematic, but the tests only vouch for the ones they tried, so a rare
+        bug could still slip through. The tests also do not check the drawing code.</p>
+    </div>
   </details>
+  <p class="fj-small fj-soft">This page was written by Claude, with human guidance.</p>
 </main>
 <script id="solver">
 // Day 12, solved in a way that can be animated: the solver returns the path, not only its
@@ -1224,5 +1257,6 @@ $("file").onchange = async () => {
 
 start(Day12.builtIn(Object.keys(Day12.SCHEMATICS)[0]));
 </script>
+<script src="../notes/notes.js"></script>
 </body>
 </html>

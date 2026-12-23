@@ -25,6 +25,8 @@ jobs:
           auto-config: false
           use-mathlib-cache: true
       - run: scripts/check.sh
+      # This fails if a page quotes Lean that has changed.
+      - run: node visualizations/build.js
       # The seed is fixed so that a failure always has to do with the change being checked.
       - run: node visualizations/day04/test.js --runs 1500 --seed 1
       - run: node visualizations/day06/test.js --runs 1500 --seed 1

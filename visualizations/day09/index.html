@@ -8,6 +8,7 @@
 <script src="../fjord/theme.js"></script>
 <link rel="stylesheet" href="../fjord/tokens.css">
 <link rel="stylesheet" href="../fjord/bundle.css">
+<link rel="stylesheet" href="../notes/notes.css">
 <style>
   body { margin: 0; }
   main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
@@ -26,7 +27,6 @@
   .labeled { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
   #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
   #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
-  .fj-fold > p { max-width: none; }
   .neighbors { color: var(--water); }
   .loops { color: var(--chart-2); }
   @media (max-width: 600px) {
@@ -49,6 +49,7 @@
     <button id="random" class="fj-btn secondary">Random Board</button>
     <input id="file" type="file" accept=".txt,text/plain">
     <label for="file" class="fj-btn secondary">Upload Input</label>
+    <span class="fj-small fj-soft">Files stay in your browser.</span>
   </div>
   <div id="upload-error" class="fj-note danger" role="alert" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
@@ -78,24 +79,55 @@
       </div>
       </div>
   </div>
-  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
 
   <details class="fj-fold">
-    <summary>How do we know this is the only way to repair it?</summary>
-    <p>The page never guesses. It only removes a shape if no neighbor could connect to it, or if it would
-      close a loop that leaves out other traces. If that leaves one shape everywhere, there was never another
-      choice.</p>
-    <p>The original solution is written in Lean, a language that can also check proofs. We proved that these
-      rules never remove a shape that a real repair needs. So if they decide every trace, then the result is
-      the only possible repair. They cannot finish every board. When they get stuck, the rest could need a
-      search, which neither solution tries.</p>
-    <p>This page has its own solver in JavaScript, which records every step for the animation. That one is not
-      proved correct. Instead, we test it against the Lean solution on many random boards. Both must rule out
-      the same shapes in every round, and agree on the final board, the loop, and the print times.</p>
-    <p>The difference is in what each method covers. The proof holds for every board, while the tests only
-      vouch for the ones they tried, so a rare bug could still slip through. The tests also do not check the
-      drawing code.</p>
+    <summary>Notes on Correctness</summary>
+    <div class="notes">
+      <h3 class="fj-subheading">What We Proved</h3>
+      <p>The original solution is written in Lean, a language that can also check proofs. This is the main
+        theorem for Part 2, in English and in Lean. Matching parts have the same color.</p>
+      <div class="matched">
+        <p class="english"><span data-match="1">If the solver finishes a board</span>, then
+          <span data-match="2">the board is a repair with a single loop</span>, and <span data-match="3">any
+          other repair with a single loop</span> <span data-match="4">is the same board</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">theorem</span> <span class="c-def">repairLoop_solved</span> {sketch : Sketch height width} {board : Board height width}
+    <span data-match="1">(h : repairLoop sketch = .solved board)</span> :
+  <span data-match="2">IsLoopRepair sketch board</span> ∧
+    <span data-match="3">∀ other, IsLoopRepair sketch other</span> → <span data-match="4">other = board</span></pre></div>
+      </div>
+      <p><code>IsLoopRepair</code> means that the board is a repair, and that following the traces leads
+        from any of them to all of the others. This is what counts as a repair:</p>
+      <div class="matched">
+        <p class="english"><span data-match="1">All traces connect to their neighbors</span>,
+          <span data-match="2">everything that the sketch shows is kept</span>, and
+          <span data-match="3">every damaged position has a trace</span>.</p>
+        <div class="fj-code"><pre><span class="c-keyword">structure</span> <span class="c-def">IsRepair</span> (sketch : Sketch height width) (board : Board height width) : Prop <span class="c-keyword">where</span>
+  <span data-match="1">consistent : Consistent board</span>
+  <span data-match="2">known : ∀ p tile, sketch p = some tile → board p = tile</span>
+  <span data-match="3">damaged : ∀ p, sketch p = none → board p ≠ .obstruction</span></pre></div>
+      </div>
+      <p>The solver cannot finish every board. When it gets stuck, the rest could need a search, which it
+        does not try. Another theorem says that even then, every trace it did decide agrees with every
+        repair that has a single loop. For Part 1, we proved that the order in which shapes are ruled out
+        does not matter.</p>
+
+      <h3 class="fj-subheading">What the Proofs Cover</h3>
+      <p>The solver never guesses. It only removes a shape if no neighbor could connect to it, or if it
+        would close a loop that leaves out other traces. The proofs show that neither rule ever removes a
+        shape that a real repair needs. So if one shape is left everywhere, there was never another
+        choice.</p>
+      <!-- lean-lines: also spec Joined, IsLoopRepair -->
+
+      <h3 class="fj-subheading">How This Page Is Tested</h3>
+      <p>This page has its own solver in JavaScript, which records every step for the animation. That one is
+        not proved correct. Instead, we test it against the Lean solution on many random boards. Both must
+        rule out the same shapes in every round, and agree on the final board, the loop, and the print
+        times.</p>
+      <p>The proofs hold for every board, but the tests only vouch for the ones they tried, so a rare bug
+        could still slip through. The tests also do not check the drawing code.</p>
+    </div>
   </details>
+  <p class="fj-small fj-soft">This page was written by Claude, with human guidance.</p>
 </main>
 <script id="solver">
 // Day 9, solved in a way that can be animated: the solver returns when each shape was ruled
@@ -634,5 +666,6 @@ $("file").onchange = async () => {
 
 start(Object.values(Day09.BUILT_IN)[0]());
 </script>
+<script src="../notes/notes.js"></script>
 </body>
 </html>
