@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Untangling the Lights</title>
+<meta name="description" content="A tangled net of lights, and only a list of wires to go by. Pull out one edge, let the rest drop into place, then turn it until it fits.">
+<script src="../fjord/theme.js"></script>
+<link rel="stylesheet" href="../fjord/tokens.css">
+<link rel="stylesheet" href="../fjord/bundle.css">
+<style>
+  body { margin: 0; }
+  main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
+    display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
+  .fj-tabs [role=tabpanel] { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  #inputs { width: auto; }
+  #board { display: block; width: 100%; height: clamp(300px, 60vh, 600px); border-radius: var(--radius-lg);
+    background: var(--panel); }
+  #status { min-height: 58px; gap: var(--space-2) var(--space-5); }
+  #count b { font-size: 28px; line-height: 34px; font-weight: 800; }
+  #count .digits { font-variant-numeric: tabular-nums; } /* but not the commas, which would look too wide */
+  #message { flex: 1; min-width: 260px; }
+  #scrub { flex: 1; min-width: 140px; accent-color: var(--water); }
+  #play { min-width: 96px; }
+  #speed { width: auto; }
+  .labeled { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .fj-fold > p { max-width: none; }
+  @media (max-width: 600px) {
+    #board { height: 46vh; }
+    #status { display: grid; gap: 0; min-height: 96px; align-content: start; }
+    #count b { font-size: 22px; line-height: 28px; }
+    #message { min-width: 0; font-size: 15px; line-height: 20px; }
+    #scrub { order: 1; flex-basis: 100%; }
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="fj">
+<main>
+  <nav class="fj-nav" aria-label="Site"><b>Advent of Code 2026</b><a href="../index.html">All Visualizations</a></nav>
+  <h1 class="fj-title">Day 6: Untangling the Lights</h1>
+
+  <div class="fj-row">
+    <select id="inputs" class="fj-input" aria-label="Tangle"></select>
+    <button id="random" class="fj-btn secondary">Random Tangle</button>
+    <input id="file" type="file" accept=".txt,text/plain">
+    <label for="file" class="fj-btn secondary">Upload Input</label>
+  </div>
+  <div id="upload-error" class="fj-note danger" role="alert" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
+    <div><b>Upload Failed</b><span id="upload-reason"></span></div>
+  </div>
+
+  <div class="fj-tabs">
+    <div role="tablist" aria-label="Puzzle part">
+      <button role="tab" id="part1" aria-controls="stage">Part 1: Untangle</button>
+      <button role="tab" id="part2" aria-controls="stage">Part 2: Turn and Flip</button>
+    </div>
+    <div role="tabpanel" id="stage">
+      <p id="explain"></p>
+      <div id="problem" class="fj-note warning" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.1"/></svg>
+        <div><b>Nothing to Draw</b><span id="reason"></span></div>
+      </div>
+      <div id="player" class="fj-stack">
+        <canvas id="board" role="img"></canvas>
+        <div id="status" class="fj-row"><div id="count"></div><div id="message"></div></div>
+        <div class="fj-row">
+          <button id="play" class="fj-btn">Play</button>
+          <button id="back" class="fj-btn secondary" aria-label="One step back">‹</button>
+          <button id="forward" class="fj-btn secondary" aria-label="One step forward">›</button>
+          <input id="scrub" type="range" min="0" step="0.01" value="0" aria-label="Position in the animation">
+          <label class="labeled">Speed <select id="speed" class="fj-input">
+            <option value="0.5">Slow</option><option value="1" selected>Normal</option>
+            <option value="2">Fast</option><option value="4">Very Fast</option>
+          </select></label>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
+
+  <details class="fj-fold">
+    <summary>How do we know this is the right grid?</summary>
+    <p>Once the grid is untangled, it is easy to check: it has to be square, use every light once, and have
+      exactly the wires we were given. The harder question is whether another grid could fit the same
+      wires.</p>
+    <p>The original solution is written in Lean, a language that can also check proofs. We proved that if the
+      wires can be untangled, then it finds a way, and that every other way is a turn or flip of the same
+      grid. So the light in the middle is always the same, and Part 2 only has to try eight ways to hang
+      it.</p>
+    <p>This page has its own solver in JavaScript. That one is not proved correct. Instead, we test it against
+      the Lean solution on many random tangles. Its grid must be a turn or flip of the one from Lean, and both
+      must find the same middle light and the same place for the light in Part 2. They must also reject the
+      same wires.</p>
+    <p>The difference is in what each method covers. The proof holds for every set of wires, while the tests
+      only vouch for the ones they tried, so a rare bug could still slip through. The tests also do not check
+      the drawing code.</p>
+  </details>
+</main>
+<script id="solver">
+// Day 6, solved in a way that can be animated: the solver returns the whole grid, and what
+// happens in each orientation. This is NOT verified. `test.js` checks it against the verified
+// AoC/Day06.lean.
+//
+// Lights are named by their IDs, as strings.
+const Day06 = (() => {
+  const LARGEST = 61; // rows
+
+  /** Where the puzzle says that three of the lights belong, and the light to find. */
+  const PUZZLE_TARGETS = { targets: [["1", [47, 30]], ["2", [29, 59]], ["3", [56, 35]]], wanted: "2026" };
+
+  /** Parse puzzle input. Throws an Error with a readable message if it is malformed. */
+  function parse(text) {
+    const lines = text.replaceAll("\r", "").replace(/\n+$/, "").split("\n");
+    if (lines.length === 1 && lines[0] === "") return { wires: [], ...PUZZLE_TARGETS };
+    const light = (id) => {
+      if (!/^[0-9]+$/.test(id.trim())) throw new Error(`Expected the number of a light, but found "${id}".`);
+      return String(BigInt(id.trim()));
+    };
+    const wires = lines.flatMap((line) => {
+      const parts = line.split("-");
+      if (parts.length !== 2) throw new Error(`Expected a line like 5-2,6,7 but found "${line}".`);
+      const from = light(parts[0]);
+      return parts[1].split(",").map((id) => [from, light(id)]);
+    });
+    return { wires, ...PUZZLE_TARGETS };
+  }
+
+  /** The lights that each light is connected to. */
+  function neighborsOf(wires) {
+    const neighbors = new Map();
+    for (const [a, b] of [...wires, ...wires.map(([a, b]) => [b, a])]) {
+      if (!neighbors.has(a)) neighbors.set(a, new Set());
+      neighbors.get(a).add(b);
+    }
+    return neighbors;
+  }
+
+  /** Whether the grid is square, repeats no light, and has exactly these wires. */
+  function isUntangling(neighbors, grid) {
+    const all = grid.flat();
+    if (grid.some((row) => row.length !== grid.length) || new Set(all).size !== all.length ||
+        all.length !== neighbors.size) return false;
+    return grid.every((row, r) => row.every((light, c) => {
+      const around = [grid[r - 1]?.[c], grid[r + 1]?.[c], row[c - 1], row[c + 1]].filter((x) => x !== undefined);
+      return neighbors.get(light)?.size === around.length && around.every((other) => neighbors.get(light).has(other));
+    }));
+  }
+
+  /**
+   * Find a corner, walk along the edge to the next corner, then fill in the rows below.
+   *
+   * Returns { grid, middle, neighbors }, where `middle` is null if there is an even number of
+   * rows. Throws an Error if the wires do not form a square grid.
+   */
+  function untangle({ wires }) {
+    const neighbors = neighborsOf(wires), placed = new Set(), row = [];
+    const degree = (light) => neighbors.get(light).size;
+    let next = [...neighbors.keys()].find((light) => degree(light) === 2);
+    while (next !== undefined) {
+      row.push(next);
+      placed.add(next);
+      if (row.length > 1 && degree(next) === 2) break;
+      next = [...neighbors.get(next)].find((light) => !placed.has(light) && degree(light) < 4);
+    }
+    const grid = [];
+    for (let below = row; below.length;) {
+      grid.push(below);
+      below.forEach((light) => placed.add(light));
+      below = below.map((light) => [...neighbors.get(light)].find((other) => !placed.has(other)))
+        .filter((light) => light !== undefined);
+    }
+    if (!grid.length || !isUntangling(neighbors, grid)) throw new Error("These wires do not form a square grid.");
+    if (grid.length > LARGEST) throw new Error(`This grid is too big to draw. The limit is ${LARGEST} rows.`);
+    const half = (grid.length - 1) / 2;
+    return { grid, middle: grid[half]?.[half] ?? null, neighbors };
+  }
+
+  /** Turn an [x, y] offset clockwise a number of times, after flipping it if `flipped`. */
+  function turn([x, y], { turns, flipped }) {
+    if (flipped) x = -x;
+    for (let i = 0; i < turns; i++) [x, y] = [-y, x];
+    return [x, y];
+  }
+  const ORIENTATIONS = [false, true].flatMap((flipped) =>
+    (flipped ? [3, 2, 1, 0] : [0, 1, 2, 3]).map((turns) => ({ turns, flipped })));
+
+  /**
+   * Put the first target where it belongs, and try every way to turn and flip the grid around it.
+   *
+   * Returns { tries, locations }. Each try is { turns, flipped, fits, location }, where `fits`
+   * says whether each of the other targets is in place, and `location` is where the wanted light
+   * would be. `locations` has the different ones from the tries where everything fits.
+   */
+  function orient(grid, { targets: [[first, corner], ...others], wanted }) {
+    const position = (light) => {
+      const row = grid.findIndex((lights) => lights.includes(light));
+      if (row < 0) throw new Error(`There is no light ${light}, so we cannot tell where the lights belong.`);
+      return [grid[row].indexOf(light), row];
+    };
+    const [x, y] = position(first);
+    const place = (light, orientation) => {
+      const [dx, dy] = turn([position(light)[0] - x, position(light)[1] - y], orientation);
+      return [corner[0] + dx, corner[1] + dy];
+    };
+    const tries = ORIENTATIONS.map((orientation) => ({ ...orientation,
+      fits: others.map(([light, target]) => place(light, orientation).join() === target.join()),
+      location: place(wanted, orientation) }));
+    const locations = [...new Map(tries.filter(({ fits }) => fits.every(Boolean))
+      .map(({ location }) => [location.join(), location])).values()];
+    return { tries, locations };
+  }
+
+  /** A small seeded random number generator (mulberry32). */
+  function seeded(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  /** A random tangle of `size` by `size` lights, with targets that only one orientation fits. */
+  function randomTangle(random, size) {
+    const pick = (n) => Math.floor(random() * n);
+    const shuffled = (list) => {
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = pick(i + 1);
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+      return list;
+    };
+    const lights = shuffled(Array.from({ length: size * size }, (_, i) => String(i + 1)));
+    const grid = Array.from({ length: size }, (_, row) => lights.slice(row * size, (row + 1) * size));
+    const wires = [];
+    for (let row = 0; row < size; row++) {
+      for (let column = 0; column < size; column++) {
+        if (column + 1 < size) wires.push([grid[row][column], grid[row][column + 1]]);
+        if (row + 1 < size) wires.push([grid[row][column], grid[row + 1][column]]);
+      }
+    }
+    const input = { wires: shuffled(wires.map((wire) => shuffled(wire))) };
+    const untangled = untangle(input).grid;
+    for (;;) {
+      const orientation = ORIENTATIONS[pick(8)], [a, b, c, wanted] = shuffled([...lights]);
+      const corner = [size + pick(size), size + pick(size)];
+      const at = (light) => {
+        const [r1, r2] = [a, light].map((l) => untangled.findIndex((row) => row.includes(l)));
+        const [dx, dy] = turn([untangled[r2].indexOf(light) - untangled[r1].indexOf(a), r2 - r1], orientation);
+        return [corner[0] + dx, corner[1] + dy];
+      };
+      Object.assign(input, { targets: [a, b, c].map((light) => [light, at(light)]), wanted });
+      if (orient(untangled, input).tries.filter(({ fits }) => fits.every(Boolean)).length === 1) return input;
+    }
+  }
+
+  /** The tangles offered on the page. */
+  const BUILT_IN = {
+    "169 Lights": () => randomTangle(seeded(13), 13),
+    "25 Lights": () => randomTangle(seeded(17), 5),
+    "961 Lights": () => randomTangle(seeded(12), 31),
+  };
+  const randomInput = (random) => randomTangle(random, 7 + 2 * Math.floor(random() * 5));
+
+  return { BUILT_IN, PUZZLE_TARGETS, parse, untangle, orient, seeded, randomTangle, randomInput };
+})();
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const UPLOAD = "upload"; // the value of the uploaded file in the menu
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let uploaded = null;
+let timeline = null; // in seconds: { starts, end }, where `starts` has the start of each step
+let time = 0, playing = false;
+let waiting = false; // to play as soon as the drawing is in view
+let stale = true; // whether to draw again
+
+/* ---------- Helpers ---------- */
+const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
+const mix = (a, b, t) => a + (b - a) * t;
+/** 0 up to `low`, 1 from `high`, and smooth in between. */
+const ramp = (x, low, high) => {
+  const t = clamp((x - low) / (high - low), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const commas = (n) => n.toLocaleString("en-US");
+/** The last step that has started. */
+const stepAt = (t) => Math.max(0, timeline.starts.findLastIndex((start) => start <= t));
+function setCount(strong, rest) {
+  const b = document.createElement("b");
+  b.append(...strong.split(/(\d+)/).map((part) => {
+    if (!/\d/.test(part)) return part;
+    const digits = document.createElement("span");
+    digits.className = "digits";
+    digits.textContent = part;
+    return digits;
+  }));
+  $("count").replaceChildren(b, ` ${rest}`);
+}
+
+const canvas = $("board"), context = canvas.getContext("2d");
+let width = 0, height = 0; // of the canvas, in CSS pixels
+function fit() {
+  const density = Math.min(2, devicePixelRatio || 1);
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  canvas.width = Math.round(width * density);
+  canvas.height = Math.round(height * density);
+  context.setTransform(density, 0, 0, density, 0, 0);
+  stale = true;
+}
+new ResizeObserver(fit).observe(canvas);
+
+let colors;
+function readColors() {
+  const style = getComputedStyle(document.documentElement);
+  colors = Object.fromEntries(["page", "panel", "ink", "ink-soft", "border", "border-strong", "water", "barn",
+    "spruce", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "font-sans"]
+    .map((name) => [name, style.getPropertyValue(`--${name}`).trim()]));
+  stale = true;
+}
+readColors();
+new MutationObserver(readColors)
+  .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+const EXPLAIN = {
+  1: "All we know is which lights are wired together. But a corner has only two wires, and lights along an " +
+    "edge have three. So find a corner, walk along one edge, and let the rest drop into place row by row.",
+  2: "We know where three of the lights belong. The untangled grid could be turned or flipped, so there are " +
+    "eight ways it could hang. Pin the first light where it belongs, and try each one until the others fit.",
+};
+let part = 1, tangle, solution;
+let homes; // where each light ends up in the grid, as [x, y] from its center
+let film; // the untangling, one frame at a time
+let marks; // when things happen in the current part
+
+/* ---------- Untangling ----------
+   The wires pull like springs. The motion depends on what came before, so work it all out
+   ahead of time. Then the animation can start from any point. One unit is one grid square. */
+const FRAMES = 30; // for each second
+const WIDE = 1.25; // how wide the space for the tangle is, compared to its height
+
+function makeFilm(times, end) {
+  const { grid, neighbors } = solution, lights = grid.flat(), number = new Map(lights.map((light, i) => [light, i]));
+  const wires = lights.map((light) => [...neighbors.get(light)].map((other) => number.get(other)));
+  const random = Day06.seeded(1), count = lights.length, tall = grid.length / 2 + 1.5;
+  const at = new Float32Array(2 * count), speed = new Float32Array(2 * count);
+  for (let i = 0; i < count; i++) {
+    const angle = 2 * Math.PI * random(), distance = Math.sqrt(random()) * 0.4 * grid.length;
+    at[2 * i] = Math.cos(angle) * distance * WIDE;
+    at[2 * i + 1] = Math.sin(angle) * distance;
+  }
+  const frames = [at.slice()], step = 1 / FRAMES / 2;
+  for (let n = 1; n <= Math.ceil(end * FRAMES) * 2; n++) {
+    const now = n * step;
+    for (let i = 0; i < count; i++) {
+      const x = at[2 * i], y = at[2 * i + 1];
+      if (times[i] <= now) { // go straight to its place in the grid
+        const pull = 1 - Math.exp(-step * 7);
+        at[2 * i] += (homes[i][0] - x) * pull;
+        at[2 * i + 1] += (homes[i][1] - y) * pull;
+        continue;
+      }
+      let [forceX, forceY] = [-1.2 * x, 1.2 * (0.25 * tall - y)];
+      for (const j of wires[i]) {
+        const dx = at[2 * j] - x, dy = at[2 * j + 1] - y, distance = Math.hypot(dx, dy);
+        if (distance <= 1) continue;
+        const pull = ((distance - 1) / distance) * (times[j] <= now ? 14 : 5);
+        forceX += dx * pull;
+        forceY += dy * pull;
+      }
+      for (let k = 0; k < 6; k++) { // push away from a few other lights
+        const j = Math.floor(random() * count);
+        const dx = x - at[2 * j], dy = y - at[2 * j + 1], push = 14 / (dx * dx + dy * dy + 0.1);
+        forceX += dx * push;
+        forceY += dy * push;
+      }
+      const slow = Math.exp(-step * 4);
+      speed[2 * i] = (speed[2 * i] + forceX * step) * slow;
+      speed[2 * i + 1] = (speed[2 * i + 1] + forceY * step) * slow;
+      at[2 * i] = clamp(x + speed[2 * i] * step, -tall * WIDE, tall * WIDE);
+      at[2 * i + 1] = clamp(y + speed[2 * i + 1] * step, -tall, tall);
+    }
+    if (n % 2 === 0) frames.push(at.slice());
+  }
+  return frames;
+}
+
+/* ---------- Drawing ---------- */
+/** Pixels for each grid square, so that the whole untangled grid fits. */
+const gridScale = () => {
+  const tall = solution.grid.length + 3;
+  return Math.min(width / (tall * WIDE), height / tall, 70);
+};
+/** Draw all of the lights. `at` says where each one is, and `placed` which ones are done. */
+function drawLights(at, scale, placed, { dim = false, big = new Map() } = {}) {
+  const lights = solution.grid.flat();
+  for (const done of [false, true]) {
+    const path = new Path2D();
+    for (const [i, j] of solution.wires) {
+      if ((placed(i) && placed(j)) !== done) continue;
+      path.moveTo(...at(i));
+      path.lineTo(...at(j));
+    }
+    context.strokeStyle = done ? colors.spruce : colors["border-strong"];
+    context.globalAlpha = done ? 0.9 : 0.45;
+    context.lineWidth = clamp(scale * 0.07, 0.6, 2.5) * (done ? 1 : 0.6);
+    context.stroke(path);
+  }
+  const radius = clamp(scale * 0.2, 1.2, 9), bulbs = Array.from({ length: 5 }, () => new Path2D());
+  lights.forEach((light, i) => {
+    if (big.has(light)) return;
+    const [x, y] = at(i), path = bulbs[Number(BigInt(light) % 5n)];
+    path.moveTo(x + radius, y);
+    path.arc(x, y, radius, 0, 7);
+  });
+  context.globalAlpha = dim ? 0.45 : 1;
+  bulbs.forEach((path, i) => {
+    context.fillStyle = colors[`chart-${i + 1}`];
+    context.fill(path);
+  });
+  context.globalAlpha = 1;
+  lights.forEach((light, i) => {
+    if (big.has(light)) drawLabel(light, ...at(i), big.get(light));
+  });
+}
+function drawLabel(text, x, y, color = colors.ink) {
+  context.font = `700 13px ${colors["font-sans"]}`;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  const half = Math.max(11, context.measureText(text).width / 2 + 6);
+  context.fillStyle = color;
+  context.beginPath();
+  context.roundRect(x - half, y - 11, 2 * half, 22, 11);
+  context.fill();
+  context.fillStyle = colors.page;
+  context.fillText(text, x, y + 0.5);
+}
+
+function drawUntangling() {
+  const { grid, middle } = solution, scale = gridScale();
+  const frame = clamp(time * FRAMES, 0, film.length - 1), [before, after] = [film[Math.floor(frame)], film[Math.ceil(frame)]];
+  const at = (i) => [0, 1].map((k) =>
+    (k ? height : width) / 2 + scale * mix(before[2 * i + k], after[2 * i + k], frame % 1));
+  const done = time >= marks.middle;
+  drawLights(at, scale, (i) => marks.times[i] <= time,
+    { dim: done, big: new Map(done && middle !== null ? [[middle, colors.ink]] : []) });
+  const placed = marks.times.filter((t) => t <= time).length;
+  setCount(commas(placed), `of ${commas(marks.times.length)} lights in place`);
+  $("message").textContent = time < marks.edge ? "This is every light, and the wires between them."
+    : time < marks.edge + marks.eachLight ? "This light has only two wires, so it has to be a corner."
+    : time < marks.down ? "Walk along the edge until the next corner."
+    : time < marks.settle ? "Each light has only one wire left, and it leads to the light below."
+    : !done ? "Now every light is in place."
+    : middle === null ? `There are ${grid.length} rows, so no light is in the middle.` : `Light ${middle} is in the middle.`;
+}
+
+function drawOrienting() {
+  const { grid, tries, locations } = solution, lights = grid.flat();
+  const { targets: [[first, corner], ...others], wanted } = tangle;
+  const pinned = homes[lights.indexOf(first)];
+  const offsets = others.map(([, target]) => [target[0] - corner[0], target[1] - corner[1]]);
+  const furthest = Math.max(...homes.flatMap(([x, y]) => [Math.abs(x - pinned[0]), Math.abs(y - pinned[1])]),
+    ...offsets.flat().map(Math.abs));
+  const current = stepAt(time), elapsed = time - timeline.starts[current];
+  // The first step moves the pinned light to the center.
+  const zoom = current === 0 ? ramp(elapsed, 0.2, 1.4) : 1;
+  const scale = mix(gridScale(), Math.min(width, height) / (2 * furthest + 3), zoom);
+  const attempt = Math.max(0, current - 1), moved = current > 1 ? ramp(elapsed, 0, 0.7) : 1;
+  const [from, to] = [tries[Math.max(0, attempt - 1)], tries[attempt]];
+  const angle = mix(from.turns, to.turns, moved) * (Math.PI / 2), flip = mix(from.flipped ? -1 : 1, to.flipped ? -1 : 1, moved);
+  const place = ([x, y]) => {
+    const [dx, dy] = [(x - pinned[0]) * flip, y - pinned[1]];
+    return [width / 2 + scale * (dx * Math.cos(angle) - dy * Math.sin(angle) + pinned[0] * (1 - zoom)),
+      height / 2 + scale * (dx * Math.sin(angle) + dy * Math.cos(angle) + pinned[1] * (1 - zoom))];
+  };
+  const settled = current > 0 && moved === 1, fits = settled && to.fits.every(Boolean);
+  const big = new Map([[first, colors.ink], ...others.map(([light], i) => [light, settled && to.fits[i] ? colors.spruce : colors.ink])]);
+  if (fits) big.set(wanted, colors.water);
+  const positions = homes.map(place);
+  drawLights((i) => positions[i], scale, () => true, { dim: true, big });
+
+  if (zoom === 1) {
+    others.forEach(([light, target], i) => {
+      const socket = [width / 2 + scale * offsets[i][0], height / 2 + scale * offsets[i][1]];
+      context.strokeStyle = settled && to.fits[i] ? colors.spruce : colors.barn;
+      context.lineWidth = 2;
+      context.setLineDash([4, 4]);
+      context.beginPath();
+      context.moveTo(...positions[lights.indexOf(light)]);
+      context.lineTo(...socket);
+      context.stroke();
+      context.setLineDash([]);
+      context.lineWidth = 3;
+      context.beginPath();
+      context.arc(...socket, 17, 0, 7);
+      context.stroke();
+      drawCoordinates(target, ...socket);
+    });
+    drawCoordinates(corner, width / 2, height / 2);
+    if (fits) drawCoordinates(to.location, ...positions[lights.indexOf(wanted)]);
+  }
+
+  setCount(current === 0 ? "8" : `${attempt + 1}`, current === 0 ? "ways to hang it" : "of 8 ways to hang it");
+  const names = new Intl.ListFormat("en-US").format(others.map(([light]) => light));
+  if (current === 0) $("message").textContent = `Pin light ${first} at ${corner.join(", ")}, where it belongs.`;
+  else if (!fits) {
+    $("message").textContent = `Lights ${names} belong in the circles, but they do not both fit.` +
+      (settled && current === tries.length ? " None of the 8 ways work." : "");
+  } else if (locations.length > 1) {
+    $("message").textContent = `Lights ${names} fit, but they also fit another way, so there is more than one answer.`;
+  } else {
+    $("message").textContent = `Lights ${names} fit, so every other light is in place too. Light ${wanted} is at `;
+    const answer = document.createElement("b");
+    answer.textContent = to.location.join(", ");
+    $("message").append(answer, ".");
+  }
+}
+/** The place on the map that a point stands for. */
+function drawCoordinates(coordinates, x, y) {
+  const text = coordinates.join(", ");
+  context.font = `700 13px ${colors["font-sans"]}`;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.lineWidth = 4;
+  context.lineJoin = "round";
+  context.strokeStyle = colors.panel;
+  context.fillStyle = colors.ink;
+  const above = y < height - 50 ? 30 : -30;
+  context.strokeText(text, x, y + above);
+  context.fillText(text, x, y + above);
+}
+const draw = () => (part === 1 ? drawUntangling : drawOrienting)();
+
+/* ---------- State ---------- */
+function showPart(next) {
+  part = next;
+  for (const n of [1, 2]) {
+    $(`part${n}`).setAttribute("aria-selected", part === n);
+    $(`part${n}`).tabIndex = part === n ? 0 : -1;
+  }
+  $("stage").setAttribute("aria-labelledby", `part${part}`);
+  $("explain").textContent = EXPLAIN[part];
+  if (typeof solution === "string") return restart(null, solution);
+  const { grid } = solution;
+  if (part === 1) {
+    canvas.setAttribute("aria-label", `${homes.length} tangled lights, which are untangled into a square grid`);
+    return restart(marks.timeline);
+  }
+  canvas.setAttribute("aria-label", "The untangled grid, turned and flipped until three lights are where they belong");
+  try {
+    Object.assign(solution, Day06.orient(grid, tangle));
+  } catch (e) { return restart(null, e.message); }
+  // Pin the first light, then stop at the first orientation that fits.
+  const found = solution.tries.findIndex(({ fits }) => fits.every(Boolean));
+  const shown = found < 0 ? solution.tries.length : found + 1;
+  const starts = [0, ...Array.from({ length: shown }, (_, i) => 1.8 + 1.5 * i)];
+  restart({ starts, end: starts.at(-1) + 3 });
+}
+
+function load(next) {
+  tangle = next;
+  try {
+    solution = Day06.untangle(tangle);
+  } catch (e) { solution = e.message; }
+  if (typeof solution !== "string") {
+    const { grid, neighbors } = solution, size = grid.length, number = new Map(grid.flat().map((light, i) => [light, i]));
+    homes = grid.flatMap((row, r) => row.map((_, c) => [c - (size - 1) / 2, r - (size - 1) / 2]));
+    solution.wires = grid.flat().flatMap((light, i) =>
+      [...neighbors.get(light)].map((other) => [i, number.get(other)]).filter(([, j]) => i < j));
+    // Bigger grids take more steps, so show each one for less time.
+    const edge = 1.8, eachLight = Math.min(0.3, 3 / size), eachRow = Math.min(0.6, 8 / size);
+    const down = edge + eachLight * size + 0.5, settle = down + eachRow * (size - 1), middle = settle + 1.2;
+    const times = grid.flatMap((row, r) => row.map((_, c) => (r === 0 ? edge + eachLight * c : down + eachRow * (r - 1))));
+    marks = { edge, eachLight, down, settle, middle, times,
+      timeline: { starts: [0, ...new Set(times), middle], end: middle + 2 } };
+    film = makeFilm(times, middle + 0.5);
+  }
+  showPart(part);
+}
+
+/* ---------- Playing ---------- */
+/** Show a new timeline from the start, or the reason why there is not one. */
+function restart(next, problem = null) {
+  timeline = next;
+  time = 0;
+  playing = waiting = false;
+  $("problem").hidden = !problem;
+  $("reason").textContent = problem ?? "";
+  $("player").hidden = !timeline;
+  if (timeline) $("scrub").max = timeline.end;
+  stale = true;
+}
+function seek(t) {
+  playing = waiting = false;
+  time = clamp(t, 0, timeline.end);
+  stale = true;
+}
+/** Whether most of the drawing is in the window. */
+function inView() {
+  const box = canvas.getBoundingClientRect();
+  return Math.min(box.bottom, innerHeight) - Math.max(box.top, 0) >= 0.6 * Math.min(box.height, innerHeight);
+}
+let previousTick = 0;
+requestAnimationFrame(function tick(now) {
+  if (waiting && timeline && inView()) {
+    waiting = false;
+    playing = true;
+  }
+  if (playing) {
+    const next = Math.min(timeline.end, time + (Math.min(now - previousTick, 100) / 1000) * Number($("speed").value));
+    time = next;
+    if (time >= timeline.end) playing = false;
+  }
+  if ((playing || stale) && timeline && width) {
+    stale = playing;
+    context.clearRect(0, 0, width, height);
+    draw();
+    $("scrub").value = time;
+    $("play").textContent = playing ? "Pause" : time >= timeline.end ? "Replay" : "Play";
+  }
+  previousTick = now;
+  requestAnimationFrame(tick);
+});
+
+/* ---------- Controls ---------- */
+$("play").onclick = () => {
+  if (!playing && time >= timeline.end) time = 0;
+  playing = !playing;
+  waiting = false;
+  stale = true;
+};
+$("back").onclick = () => seek(timeline.starts.findLast((start) => start < time - 0.01) ?? 0);
+$("forward").onclick = () => seek(timeline.starts.find((start) => start > time) ?? timeline.end);
+$("scrub").oninput = (e) => seek(Number(e.target.value));
+for (const n of [1, 2]) {
+  $(`part${n}`).onclick = () => {
+    showPart(n);
+    waiting = !reducedMotion.matches;
+  };
+  $(`part${n}`).onkeydown = (e) => {
+    if (!/^Arrow(Left|Right)$/.test(e.key)) return;
+    $(`part${3 - n}`).click();
+    $(`part${3 - n}`).focus();
+  };
+}
+
+for (const name of Object.keys(Day06.BUILT_IN)) $("inputs").append(new Option(name, name));
+function start(input) {
+  $("upload-error").hidden = true;
+  load(input);
+  waiting = !reducedMotion.matches;
+}
+$("inputs").onchange = () => {
+  const name = $("inputs").value;
+  start(name === UPLOAD ? uploaded : Day06.BUILT_IN[name]());
+};
+$("random").onclick = () => {
+  $("inputs").selectedIndex = -1;
+  start(Day06.randomInput(Math.random));
+};
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  $("file").value = ""; // so that choosing the same file again counts as a change
+  if (!file) return;
+  try {
+    uploaded = Day06.parse(await file.text());
+    $("inputs").querySelector(`[value=${UPLOAD}]`)?.remove();
+    $("inputs").append(new Option(file.name, UPLOAD));
+    $("inputs").value = UPLOAD;
+    start(uploaded);
+  } catch (e) {
+    $("upload-reason").textContent = `${file.name}: ${e.message}`;
+    $("upload-error").hidden = false;
+  }
+};
+
+start(Object.values(Day06.BUILT_IN)[0]());
+</script>
+</body>
+</html>

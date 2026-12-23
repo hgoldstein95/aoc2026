@@ -26,5 +26,9 @@ jobs:
           use-mathlib-cache: true
       - run: scripts/check.sh
       # The seed is fixed so that a failure always has to do with the change being checked.
+      - run: node visualizations/day04/test.js --runs 1500 --seed 1
+      - run: node visualizations/day06/test.js --runs 1500 --seed 1
       - run: node visualizations/day08/test.js --runs 1500 --seed 1
+      - run: node visualizations/day09/test.js --runs 1500 --seed 1
       - run: node visualizations/day10/test.js --runs 1500 --seed 1
+      - run: node visualizations/day12/test.js --runs 1000 --seed 1

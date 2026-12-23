@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shapes in Superposition</title>
+<meta name="description" content="A damaged circuit board, where every broken trace could have any of six shapes. Rule them out one by one until a single loop is left.">
+<script src="../fjord/theme.js"></script>
+<link rel="stylesheet" href="../fjord/tokens.css">
+<link rel="stylesheet" href="../fjord/bundle.css">
+<style>
+  body { margin: 0; }
+  main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
+    display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
+  .fj-tabs [role=tabpanel] { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  #inputs { width: auto; }
+  #board { display: block; width: 100%; height: clamp(300px, 60vh, 600px); border-radius: var(--radius-lg);
+    background: var(--panel); }
+  #status { min-height: 58px; gap: var(--space-2) var(--space-5); }
+  #count b { font-size: 28px; line-height: 34px; font-weight: 800; }
+  #count .digits { font-variant-numeric: tabular-nums; } /* but not the commas, which would look too wide */
+  #message { flex: 1; min-width: 260px; }
+  #scrub { flex: 1; min-width: 140px; accent-color: var(--water); }
+  #play { min-width: 96px; }
+  #speed { width: auto; }
+  .labeled { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .fj-fold > p { max-width: none; }
+  .neighbors { color: var(--water); }
+  .loops { color: var(--chart-2); }
+  @media (max-width: 600px) {
+    #board { height: 46vh; }
+    #status { display: grid; gap: 0; min-height: 96px; align-content: start; }
+    #count b { font-size: 22px; line-height: 28px; }
+    #message { min-width: 0; font-size: 15px; line-height: 20px; }
+    #scrub { order: 1; flex-basis: 100%; }
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="fj">
+<main>
+  <nav class="fj-nav" aria-label="Site"><b>Advent of Code 2026</b><a href="../index.html">All Visualizations</a></nav>
+  <h1 class="fj-title">Day 9: Shapes in Superposition</h1>
+
+  <div class="fj-row">
+    <select id="inputs" class="fj-input" aria-label="Board"></select>
+    <button id="random" class="fj-btn secondary">Random Board</button>
+    <input id="file" type="file" accept=".txt,text/plain">
+    <label for="file" class="fj-btn secondary">Upload Input</label>
+  </div>
+  <div id="upload-error" class="fj-note danger" role="alert" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
+    <div><b>Upload Failed</b><span id="upload-reason"></span></div>
+  </div>
+
+  <div class="fj-stack">
+    <p id="explain">Every trace connects in exactly two directions, and all of them form one loop. Damaged traces show
+      every shape that they could still be. <b class="neighbors">Blue</b> ones were worked out from their neighbors,
+      and <b class="loops">orange</b> ones needed the rule that there is only one loop.</p>
+    <div id="problem" class="fj-note warning" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.1"/></svg>
+      <div><b>Nothing to Draw</b><span id="reason"></span></div>
+    </div>
+    <div id="player" class="fj-stack">
+      <canvas id="board" role="img"></canvas>
+      <div id="status" class="fj-row"><div id="count"></div><div id="message"></div></div>
+      <div class="fj-row">
+        <button id="play" class="fj-btn">Play</button>
+        <button id="back" class="fj-btn secondary" aria-label="One step back">‹</button>
+        <button id="forward" class="fj-btn secondary" aria-label="One step forward">›</button>
+        <input id="scrub" type="range" min="0" step="0.01" value="0" aria-label="Position in the animation">
+        <label class="labeled">Speed <select id="speed" class="fj-input">
+          <option value="0.5">Slow</option><option value="1" selected>Normal</option>
+          <option value="2">Fast</option><option value="4">Very Fast</option>
+        </select></label>
+      </div>
+      </div>
+  </div>
+  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
+
+  <details class="fj-fold">
+    <summary>How do we know this is the only way to repair it?</summary>
+    <p>The page never guesses. It only removes a shape if no neighbor could connect to it, or if it would
+      close a loop that leaves out other traces. If that leaves one shape everywhere, there was never another
+      choice.</p>
+    <p>The original solution is written in Lean, a language that can also check proofs. We proved that these
+      rules never remove a shape that a real repair needs. So if they decide every trace, then the result is
+      the only possible repair. They cannot finish every board. When they get stuck, the rest could need a
+      search, which neither solution tries.</p>
+    <p>This page has its own solver in JavaScript, which records every step for the animation. That one is not
+      proved correct. Instead, we test it against the Lean solution on many random boards. Both must rule out
+      the same shapes in every round, and agree on the final board, the loop, and the print times.</p>
+    <p>The difference is in what each method covers. The proof holds for every board, while the tests only
+      vouch for the ones they tried, so a rare bug could still slip through. The tests also do not check the
+      drawing code.</p>
+  </details>
+</main>
+<script id="solver">
+// Day 9, solved in a way that can be animated: the solver returns when each shape was ruled
+// out, and why. This is NOT verified. `test.js` checks it against the verified AoC/Day09.lean.
+//
+// Shapes are written as in the puzzle input. A position is row * width + column, and
+// directions count clockwise from 0 for up.
+const Day09 = (() => {
+  const LARGEST = 160; // rows or columns
+  const TRACES = "|-F7LJ";
+  const CONNECTS = { "#": [], "|": [0, 2], "-": [1, 3], F: [1, 2], 7: [2, 3], L: [0, 1], J: [0, 3] };
+  const PRINT_TIME = { "#": 0, "|": 2, "-": 3, F: 5, 7: 7, L: 11, J: 13 };
+  const DIRECTIONS = [0, 1, 2, 3];
+  const opposite = (direction) => (direction + 2) % 4;
+  const exit = (shape, entry) => CONNECTS[shape].find((direction) => direction !== entry);
+
+  /** Parse puzzle input. Throws an Error with a readable message if it is malformed. */
+  function parse(text) {
+    const lines = text.replaceAll("\r", "").replace(/\n+$/, "").split("\n").map((line) => [...line]);
+    if (lines.length === 1 && lines[0].length === 0) return { height: 0, width: 0, tiles: [] };
+    const width = lines[0].length;
+    if (lines.some((line) => line.length !== width)) throw new Error("Every row needs to have the same width.");
+    const unknown = lines.flat().find((tile) => tile !== "." && !(tile in CONNECTS));
+    if (unknown !== undefined) throw new Error(`Unknown tile "${unknown}".`);
+    return { height: lines.length, width, tiles: lines.flat() };
+  }
+
+  /** The next position in a direction, or null at the edge of the board. */
+  function neighbor({ height, width }, position, direction) {
+    const row = Math.floor(position / width) + [-1, 0, 1, 0][direction];
+    const column = (position % width) + [0, 1, 0, -1][direction];
+    return row < 0 || column < 0 || row >= height || column >= width ? null : row * width + column;
+  }
+
+  /**
+   * Repair a sketch by ruling out shapes.
+   *
+   * Returns { options, steps, neighborSteps, count, part1, part2, outcome, loop }:
+   *   options        the shapes left at each position, as a string
+   *   steps          { kind, removed, loops } for each round. A round with the kind "neighbors"
+   *                  removes shapes that do not fit next to any shape of a neighbor, and one with
+   *                  the kind "loops" removes those that would close the `loops` too early.
+   *                  `removed` lists { position, shape }
+   *   neighborSteps  the number of steps before the first with the kind "loops". Part 1 ends there
+   *   count          the number of traces
+   *   part1, part2   the print times, or null if the board cannot be repaired that way
+   *   outcome        "solved", "stuck" if some shapes are undecided, "impossible" if a position
+   *                  has no shapes left, or "separate" if there is more than one loop
+   *   loop           the positions along the loop, if it is solved
+   */
+  function solve(sketch) {
+    const { height, width, tiles } = sketch;
+    if (Math.max(height, width) > LARGEST) {
+      throw new Error(`This board is too big to draw. The limit is ${LARGEST} rows and columns.`);
+    }
+    const options = tiles.map((tile) => (tile === "." ? TRACES : tile));
+    const traces = [...tiles.keys()].filter((position) => tiles[position] !== "#");
+    const steps = [];
+    const next = tiles.map((_, position) => DIRECTIONS.map((direction) => neighbor(sketch, position, direction)));
+
+    const fits = (position, shape) => DIRECTIONS.every((direction) => {
+      const connects = CONNECTS[shape].includes(direction), other = next[position][direction];
+      if (other === null) return !connects;
+      return [...options[other]].some((s) => CONNECTS[s].includes(opposite(direction)) === connects);
+    });
+    /** Every removal in a step is decided before any of them is carried out. */
+    function remove(kind, removed, loops) {
+      for (const { position, shape } of removed) options[position] = options[position].replace(shape, "");
+      steps.push({ kind, removed, loops });
+    }
+    function useNeighbors(positions) {
+      for (;;) {
+        const removed = [];
+        for (const position of positions) {
+          for (const shape of options[position]) if (!fits(position, shape)) removed.push({ position, shape });
+        }
+        if (!removed.length) return;
+        remove("neighbors", removed, []);
+        // Only these can have changed.
+        positions = new Set(removed.flatMap(({ position }) =>
+          [position, ...next[position].filter((other) => other !== null)]));
+      }
+    }
+    /** The loop that a shape would close if it were at this position, if there is one. */
+    function closedLoop(position, shape) {
+      const [first, last] = CONNECTS[shape];
+      const end = next[position][last], back = opposite(last);
+      const loop = [position];
+      let at = next[position][first], entry = opposite(first);
+      if (end === null) return null;
+      while (at !== null && loop.length <= traces.length) {
+        loop.push(at);
+        if (at === end && entry !== back) return loop;
+        const shapes = [...options[at]].filter((s) => CONNECTS[s].includes(entry));
+        if (shapes.length !== 1) return null; // it could go more than one way
+        const direction = exit(shapes[0], entry);
+        at = next[at][direction];
+        entry = opposite(direction);
+      }
+      return null;
+    }
+    const printTime = () => options.reduce((sum, shapes, position) => (shapes.length !== 1 ? sum
+      : sum + PRINT_TIME[shapes] * (1 + Math.floor(position / width) + 1000 * (position % width))), 0);
+
+    useNeighbors(tiles.keys());
+    const neighborSteps = steps.length;
+    const part1 = options.includes("") ? null : printTime();
+    for (;;) {
+      const removed = [], loops = [];
+      for (const position of traces) {
+        if (options[position].length === 1) continue;
+        for (const shape of options[position]) {
+          const loop = closedLoop(position, shape);
+          if (!loop || loop.length >= traces.length) continue;
+          removed.push({ position, shape });
+          loops.push(loop);
+        }
+      }
+      if (!removed.length) break;
+      remove("loops", removed, loops);
+      useNeighbors(tiles.keys());
+    }
+
+    let outcome = "solved", loop = null;
+    if (options.includes("")) outcome = "impossible";
+    else if (options.some((shapes) => shapes.length > 1)) outcome = "stuck";
+    else if (traces.length) {
+      loop = closedLoop(traces[0], options[traces[0]]);
+      if (loop?.length !== traces.length) [outcome, loop] = ["separate", null];
+    }
+    return { options, steps, neighborSteps, count: traces.length, part1,
+      part2: outcome === "solved" ? printTime() : null, outcome, loop };
+  }
+
+  /** A small seeded random number generator (mulberry32). */
+  function seeded(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  /** A random sketch that `solve` can repair. The height and width need to be even. */
+  function randomSketch(random, height, width) {
+    const pick = (list) => list[Math.floor(random() * list.length)];
+    const size = { height, width }, positions = [...Array(height * width).keys()];
+    const connections = positions.map(() => new Set());
+
+    // Grow a random tree over blocks of 2 by 2 positions. The loop goes around its outside.
+    const blocks = { height: height / 2, width: width / 2 };
+    const joined = Array.from({ length: blocks.height * blocks.width }, () => new Set());
+    const seen = new Set([0]), growing = [0];
+    while (growing.length) {
+      const i = random() < 0.35 ? Math.floor(random() * growing.length) : growing.length - 1;
+      const block = growing[i];
+      const free = DIRECTIONS.filter((d) => ![null, ...seen].includes(neighbor(blocks, block, d)));
+      if (!free.length) {
+        growing.splice(i, 1);
+        continue;
+      }
+      const direction = pick(free), other = neighbor(blocks, block, direction);
+      joined[block].add(direction);
+      joined[other].add(opposite(direction));
+      seen.add(other);
+      growing.push(other);
+    }
+    joined.forEach((directions, block) => {
+      const topLeft = 2 * Math.floor(block / blocks.width) * width + 2 * (block % blocks.width);
+      // The four corners of the block, clockwise. Each side either joins two of them, or leads
+      // both of them out to the next block.
+      const corners = [topLeft, topLeft + 1, topLeft + width + 1, topLeft + width];
+      for (const side of DIRECTIONS) {
+        const [a, b] = [corners[side], corners[(side + 1) % 4]];
+        connections[a].add(directions.has(side) ? side : (side + 1) % 4);
+        connections[b].add(directions.has(side) ? side : (side + 3) % 4);
+      }
+    });
+
+    // Cut some bumps off the loop, which leaves obstructions behind.
+    for (let i = 0; i < 0.7 * positions.length; i++) {
+      const corner = pick(positions), out = pick(DIRECTIONS), along = (out + pick([1, 3])) % 4;
+      const next = neighbor(size, corner, along);
+      if (!connections[corner].has(out) || !connections[corner].has(along) || !connections[next].has(out)) continue;
+      const [a, b] = [neighbor(size, corner, out), neighbor(size, next, out)];
+      if (connections[a].has(along)) continue;
+      connections[corner].clear();
+      connections[next].clear();
+      connections[a].delete(opposite(out));
+      connections[a].add(along);
+      connections[b].delete(opposite(out));
+      connections[b].add(opposite(along));
+    }
+    const board = connections.map((directions) =>
+      Object.keys(CONNECTS).find((shape) => CONNECTS[shape].length === directions.size &&
+        CONNECTS[shape].every((direction) => directions.has(direction))));
+
+    // Damage most of it, then show more of the board until it can be repaired.
+    const tiles = board.map((shape) => (shape === "#" || random() < 0.17 ? shape : "."));
+    for (;;) {
+      const { outcome, options } = solve({ ...size, tiles });
+      if (outcome === "solved") return { ...size, tiles };
+      const shown = pick(positions.filter((position) => options[position].length > 1));
+      tiles[shown] = board[shown];
+    }
+  }
+
+  /** The boards offered on the page. */
+  const BUILT_IN = {
+    "Circuit Board": () => randomSketch(seeded(3), 14, 26),
+    "Small Board": () => randomSketch(seeded(5), 8, 12),
+    "Unfinished Board": () => parse(".....\n..L..\n.....\n..J.."), // a search would be needed
+  };
+  const randomInput = (random) => randomSketch(random, 14, 26);
+
+  return { CONNECTS, BUILT_IN, parse, neighbor, solve, seeded, randomSketch, randomInput };
+})();
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const UPLOAD = "upload"; // the value of the uploaded file in the menu
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let uploaded = null;
+let timeline = null; // in seconds: { starts, end }, where `starts` has the start of each step
+let time = 0, playing = false;
+let waiting = false; // to play as soon as the drawing is in view
+let stale = true; // whether to draw again
+
+/* ---------- Helpers ---------- */
+const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
+const mix = (a, b, t) => a + (b - a) * t;
+/** 0 up to `low`, 1 from `high`, and smooth in between. */
+const ramp = (x, low, high) => {
+  const t = clamp((x - low) / (high - low), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const commas = (n) => n.toLocaleString("en-US");
+/** The last step that has started. */
+const stepAt = (t) => Math.max(0, timeline.starts.findLastIndex((start) => start <= t));
+function setCount(strong, rest) {
+  const b = document.createElement("b");
+  b.append(...strong.split(/(\d+)/).map((part) => {
+    if (!/\d/.test(part)) return part;
+    const digits = document.createElement("span");
+    digits.className = "digits";
+    digits.textContent = part;
+    return digits;
+  }));
+  $("count").replaceChildren(b, ` ${rest}`);
+}
+
+const canvas = $("board"), context = canvas.getContext("2d");
+let width = 0, height = 0; // of the canvas, in CSS pixels
+function fit() {
+  const density = Math.min(2, devicePixelRatio || 1);
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  canvas.width = Math.round(width * density);
+  canvas.height = Math.round(height * density);
+  context.setTransform(density, 0, 0, density, 0, 0);
+  stale = true;
+}
+new ResizeObserver(fit).observe(canvas);
+
+let colors;
+function readColors() {
+  const style = getComputedStyle(document.documentElement);
+  colors = Object.fromEntries(["page", "panel", "ink", "ink-soft", "border", "border-strong", "water", "barn",
+    "spruce", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "font-sans"]
+    .map((name) => [name, style.getPropertyValue(`--${name}`).trim()]));
+  stale = true;
+}
+readColors();
+new MutationObserver(readColors)
+  .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+let sketch, solution;
+let removedAt; // for each position, the step that removes each shape
+let ending; // what to say at the end: { message, answers }
+
+/* ---------- Drawing ---------- */
+let size = 1, left = 0, top_ = 0; // of a position, and of the whole board, in pixels
+/** Add a shape to a path. */
+function addShape(path, position, shape) {
+  const x = left + ((position % sketch.width) + 0.5) * size, y = top_ + (Math.floor(position / sketch.width) + 0.5) * size;
+  const [a, b] = Day09.CONNECTS[shape].map((direction) =>
+    [x + [0, 0.5, 0, -0.5][direction] * size, y + [-0.5, 0, 0.5, 0][direction] * size]);
+  path.moveTo(...a);
+  path.quadraticCurveTo(x, y, ...b);
+}
+/** The shape that a loop needs at one of its positions. */
+function shapeInLoop(loop, i) {
+  const around = [loop.at(i - 1), loop[(i + 1) % loop.length]];
+  const directions = [0, 1, 2, 3].filter((direction) =>
+    around.includes(Day09.neighbor(sketch, loop[i], direction)));
+  return Object.keys(Day09.CONNECTS).find((shape) => Day09.CONNECTS[shape].join() === directions.join());
+}
+/** Collects lines that look the same, so that thousands of them can be drawn at once. */
+function pen() {
+  const paths = new Map();
+  return {
+    path(color, thickness, alpha) {
+      const id = `${color} ${thickness} ${alpha.toFixed(2)}`;
+      if (!paths.has(id)) paths.set(id, { path: new Path2D(), color, thickness, alpha });
+      return paths.get(id).path;
+    },
+    finish() {
+      context.lineCap = "round";
+      for (const { path, color, thickness, alpha } of paths.values()) {
+        context.globalAlpha = alpha;
+        context.strokeStyle = color;
+        context.lineWidth = thickness * size;
+        context.stroke(path);
+      }
+      context.globalAlpha = 1;
+    },
+  };
+}
+
+function draw() {
+  const { options, steps, neighborSteps, loop } = solution;
+  size = Math.min((width - 16) / sketch.width, (height - 16) / sketch.height, 64);
+  left = (width - size * sketch.width) / 2;
+  top_ = (height - size * sketch.height) / 2;
+
+  // Step `current` is being carried out, and the ones before it are finished.
+  const current = stepAt(time);
+  const start = timeline.starts[current], end = timeline.starts[current + 1] ?? timeline.end;
+  const progress = clamp((time - start) / (end - start), 0, 1);
+  const lines = pen(), blocks = new Path2D();
+  let undecided = 0;
+  sketch.tiles.forEach((tile, position) => {
+    if (options[position] === "#") {
+      const [x, y] = [left + (position % sketch.width) * size, top_ + Math.floor(position / sketch.width) * size];
+      blocks.roundRect(x + 0.1 * size, y + 0.1 * size, 0.8 * size, 0.8 * size, 0.15 * size);
+      return;
+    }
+    const removals = removedAt[position];
+    const kept = [...options[position]], going = [];
+    let last = 0; // the step that decided this shape
+    for (const [shape, step] of removals) {
+      if (step > current) kept.push(shape);
+      else if (step === current && progress < 1) going.push(shape);
+      if (step <= current) last = Math.max(last, step);
+    }
+    if (kept.length > 1) undecided++;
+    const faint = (n) => 0.62 / Math.sqrt(n);
+    for (const shape of going) {
+      if (shape !== "#") addShape(lines.path(colors.barn, 0.09, 0.5 * (1 - progress)), position, shape);
+    }
+    if (kept.length === 1) {
+      const color = tile !== "." ? colors.ink : last <= neighborSteps ? colors.water : colors["chart-2"];
+      const grown = going.length ? ramp(progress, 0.2, 1) : 1;
+      addShape(lines.path(color, mix(0.09, 0.2, grown), mix(0.4, 1, grown)), position, kept[0]);
+    } else {
+      const alpha = mix(faint(kept.length + going.length), faint(kept.length), progress);
+      for (const shape of kept) if (shape !== "#") addShape(lines.path(colors["ink-soft"], 0.09, alpha), position, shape);
+    }
+  });
+  context.fillStyle = colors["border"];
+  context.fill(blocks);
+  lines.finish();
+
+  const step = steps[current - 1];
+  if (step?.kind === "loops") {
+    const early = pen();
+    for (const path of step.loops) {
+      path.forEach((position, i) =>
+        addShape(early.path(colors.barn, 0.34, 0.3 * Math.sin(Math.PI * progress)), position, shapeInLoop(path, i)));
+    }
+    early.finish();
+  }
+  if (loop && current > steps.length) {
+    // Light up each trace as we follow the loop.
+    const tail = Math.max(60, loop.length / 8), head = progress * (loop.length + tail), light = pen();
+    loop.forEach((position, i) => {
+      if (i < head && head - i < tail) {
+        addShape(light.path("#ffd34d", 0.3, Math.ceil(10 * (1 - (head - i) / tail)) / 10), position, options[position]);
+      }
+    });
+    light.finish();
+  }
+  setCount(commas(undecided), undecided === 1 ? "undecided trace" : "undecided traces");
+  describe(current, step);
+}
+
+function describe(current, step) {
+  if (time >= timeline.end) {
+    $("message").textContent = ending.message;
+    for (const text of ending.answers) {
+      const answer = document.createElement("b");
+      answer.textContent = text;
+      $("message").append(" ", answer);
+    }
+  } else if (current === 0) {
+    $("message").textContent = "Each damaged trace could have any of six shapes.";
+  } else if (current > solution.steps.length) {
+    $("message").textContent = "Follow the traces to check that they form one loop.";
+  } else if (step.kind === "loops") {
+    $("message").textContent = step.loops.length === 1
+      ? "This shape would close a loop too early, so it is ruled out."
+      : `These ${commas(step.loops.length)} shapes would each close a loop too early, so they are ruled out.`;
+  } else {
+    $("message").textContent = "Rule out every shape that does not fit its neighbors.";
+  }
+}
+
+/* ---------- State ---------- */
+function load(next) {
+  sketch = next;
+  let problem = null;
+  try {
+    solution = Day09.solve(sketch);
+    if (!solution.count) problem = "This board has no traces.";
+  } catch (e) { problem = e.message; }
+  if (problem) return restart(null, problem);
+
+  const { steps, neighborSteps, outcome, part1, part2 } = solution;
+  removedAt = sketch.tiles.map(() => []);
+  steps.forEach(({ removed }, i) => {
+    for (const { position, shape } of removed) removedAt[position].push([shape, i + 1]);
+  });
+  // Bigger boards take more steps, so show each one for less time.
+  const loopSteps = steps.filter(({ kind }) => kind === "loops").length;
+  const seconds = steps.map(({ kind }, i) => (i < neighborSteps ? clamp(8 / neighborSteps, 0.12, 0.6)
+    : kind === "neighbors" ? clamp(10 / (steps.length - neighborSteps), 0.12, 0.35)
+    : i === neighborSteps ? 1.6 : clamp(10 / loopSteps, 0.5, 1)));
+  const starts = [0];
+  let end = 1.6;
+  steps.forEach((_, i) => {
+    starts.push(end);
+    end += seconds[i];
+  });
+  if (outcome === "solved") {
+    starts.push(end);
+    end += clamp(solution.count / 80, 2, 8);
+  }
+  ending = {
+    message: {
+      solved: "There is one loop through every trace.",
+      stuck: "These rules cannot decide the rest. Finishing this board could need a search.",
+      impossible: "One position has no shapes left, so this board cannot be repaired.",
+      separate: "Every trace is decided, but they do not form a single loop, so this cannot be repaired.",
+    }[outcome],
+    answers: [part1, part2].flatMap((time, i) => (time === null ? [] : `Part ${i + 1} print time: ${commas(time)}.`)),
+  };
+  canvas.setAttribute("aria-label", `A circuit board with ${solution.count} traces. The shapes that each one ` +
+    "could have are ruled out until as many as possible are decided");
+  canvas.style.height = sketch.height > 40 ? "92vh" : ""; // so that small tiles are easier to see
+  restart({ starts, end });
+}
+/* ---------- Playing ---------- */
+/** Show a new timeline from the start, or the reason why there is not one. */
+function restart(next, problem = null) {
+  timeline = next;
+  time = 0;
+  playing = waiting = false;
+  $("problem").hidden = !problem;
+  $("reason").textContent = problem ?? "";
+  $("player").hidden = !timeline;
+  if (timeline) $("scrub").max = timeline.end;
+  stale = true;
+}
+function seek(t) {
+  playing = waiting = false;
+  time = clamp(t, 0, timeline.end);
+  stale = true;
+}
+/** Whether most of the drawing is in the window. */
+function inView() {
+  const box = canvas.getBoundingClientRect();
+  return Math.min(box.bottom, innerHeight) - Math.max(box.top, 0) >= 0.6 * Math.min(box.height, innerHeight);
+}
+let previousTick = 0;
+requestAnimationFrame(function tick(now) {
+  if (waiting && timeline && inView()) {
+    waiting = false;
+    playing = true;
+  }
+  if (playing) {
+    const next = Math.min(timeline.end, time + (Math.min(now - previousTick, 100) / 1000) * Number($("speed").value));
+    time = next;
+    if (time >= timeline.end) playing = false;
+  }
+  if ((playing || stale) && timeline && width) {
+    stale = playing;
+    context.clearRect(0, 0, width, height);
+    draw();
+    $("scrub").value = time;
+    $("play").textContent = playing ? "Pause" : time >= timeline.end ? "Replay" : "Play";
+  }
+  previousTick = now;
+  requestAnimationFrame(tick);
+});
+
+/* ---------- Controls ---------- */
+$("play").onclick = () => {
+  if (!playing && time >= timeline.end) time = 0;
+  playing = !playing;
+  waiting = false;
+  stale = true;
+};
+$("back").onclick = () => seek(timeline.starts.findLast((start) => start < time - 0.01) ?? 0);
+$("forward").onclick = () => seek(timeline.starts.find((start) => start > time) ?? timeline.end);
+$("scrub").oninput = (e) => seek(Number(e.target.value));
+
+for (const name of Object.keys(Day09.BUILT_IN)) $("inputs").append(new Option(name, name));
+function start(input) {
+  $("upload-error").hidden = true;
+  load(input);
+  waiting = !reducedMotion.matches;
+}
+$("inputs").onchange = () => {
+  const name = $("inputs").value;
+  start(name === UPLOAD ? uploaded : Day09.BUILT_IN[name]());
+};
+$("random").onclick = () => {
+  $("inputs").selectedIndex = -1;
+  start(Day09.randomInput(Math.random));
+};
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  $("file").value = ""; // so that choosing the same file again counts as a change
+  if (!file) return;
+  try {
+    uploaded = Day09.parse(await file.text());
+    $("inputs").querySelector(`[value=${UPLOAD}]`)?.remove();
+    $("inputs").append(new Option(file.name, UPLOAD));
+    $("inputs").value = UPLOAD;
+    start(uploaded);
+  } catch (e) {
+    $("upload-reason").textContent = `${file.name}: ${e.message}`;
+    $("upload-error").hidden = false;
+  }
+};
+
+start(Object.values(Day09.BUILT_IN)[0]());
+</script>
+</body>
+</html>

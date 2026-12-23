@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooms Within Rooms</title>
+<meta name="description" content="A maze made of rooms, made of rooms, made of rooms. Find the shortest way across trillions of cells, then zoom all the way in to follow it.">
+<script src="../fjord/theme.js"></script>
+<link rel="stylesheet" href="../fjord/tokens.css">
+<link rel="stylesheet" href="../fjord/bundle.css">
+<style>
+  body { margin: 0; }
+  main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
+    display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
+  .fj-tabs [role=tabpanel] { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  #schematics { width: auto; }
+  canvas { display: block; width: 100%; border-radius: var(--radius-lg); background: var(--panel); }
+  #map { height: clamp(300px, 58vh, 560px); }
+  #status { min-height: 58px; gap: var(--space-2) var(--space-5); }
+  #count b { font-size: 28px; line-height: 34px; font-weight: 800; }
+  #count .digits { font-variant-numeric: tabular-nums; } /* but not the commas, which would look too wide */
+  #message { flex: 1; min-width: 260px; }
+  input[type=range] { flex: 1; min-width: 140px; accent-color: var(--water); }
+  #play { min-width: 96px; }
+  #speed { width: auto; }
+  .labeled { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .fj-fold > p { max-width: none; }
+  @media (max-width: 600px) {
+    #map { height: 40vh; } /* so that the controls fit under it */
+    #status { display: grid; gap: 0; min-height: 116px; align-content: start; }
+    #count b { font-size: 22px; line-height: 28px; }
+    #message { min-width: 0; font-size: 15px; line-height: 20px; }
+    #scrub { order: 1; flex-basis: 100%; }
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="fj">
+<main>
+  <nav class="fj-nav" aria-label="Site"><b>Advent of Code 2026</b><a href="../index.html">All Visualizations</a></nav>
+  <h1 class="fj-title">Day 12: Rooms Within Rooms</h1>
+
+  <div class="fj-row">
+    <select id="schematics" class="fj-input" aria-label="Schematic"></select>
+    <button id="random" class="fj-btn secondary">Random Schematic</button>
+    <input id="file" type="file" accept=".txt,text/plain">
+    <label for="file" class="fj-btn secondary">Upload Input</label>
+  </div>
+  <div id="upload-error" class="fj-note danger" role="alert" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
+    <div><b>Upload Failed</b><span id="upload-reason"></span></div>
+  </div>
+
+  <div class="fj-tabs">
+    <div role="tablist" aria-label="View">
+      <button role="tab" id="find" aria-controls="stage">Find the Path</button>
+      <button role="tab" id="follow" aria-controls="stage">Follow the Path</button>
+    </div>
+    <div role="tabpanel" id="stage">
+      <p id="explain"></p>
+      <div id="problem" class="fj-note warning" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.1"/></svg>
+        <div><b>Nothing to Draw</b><span id="reason"></span></div>
+      </div>
+      <div id="player" class="fj-stack">
+        <canvas id="map" role="img"></canvas>
+        <div>
+          <canvas id="strip" role="img"></canvas>
+          <p id="strip-label" class="fj-small fj-soft"></p>
+        </div>
+        <div id="status" class="fj-row"><div id="count"></div><div id="message"></div></div>
+        <div class="fj-row">
+          <button id="play" class="fj-btn">Play</button>
+          <button id="back" class="fj-btn secondary">‹</button>
+          <button id="forward" class="fj-btn secondary">›</button>
+          <input id="scrub" type="range" min="0" step="0.01" value="0" aria-label="Position in the animation">
+          <label class="labeled">Speed <select id="speed" class="fj-input">
+            <option value="0.5">Slow</option><option value="1" selected>Normal</option>
+            <option value="2">Fast</option><option value="4">Very Fast</option>
+          </select></label>
+        </div>
+        <label id="zoom-row" class="labeled">Zoom
+          <input id="zoom" type="range" min="0" max="1" step="0.0005" value="0"></label>
+      </div>
+    </div>
+  </div>
+  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
+
+  <details class="fj-fold">
+    <summary>How do we know this is the shortest path?</summary>
+    <p>The map is far too big to search. But there are only a few types of room, and a path can only enter
+      or leave a room at its edge. So for each type we find the distances between its doors, and use those
+      to find the distances for rooms one size up. Ten rounds of that cover the whole map.</p>
+    <p>The original solution is written in Lean, a language that can also check proofs. We proved that its
+      answer is the length of a shortest path across the fully expanded map, for every schematic. When it
+      finds no answer, there is no way across.</p>
+    <p>This page has its own solver in JavaScript, which also returns the path. That one is not proved
+      correct. Instead, we test it against the Lean solution on many random schematics. Both must find the
+      same distances for every room at every size. Lean also checks the path itself: every step has to be
+      between neighboring empty cells. On small maps it checks the whole path, and on huge ones it checks a
+      random sample of the steps.</p>
+    <p>The difference is in what each method covers. The proof holds for every schematic, while the tests
+      only vouch for the ones they tried, so a rare bug could still slip through. The tests also do not check
+      the drawing code.</p>
+  </details>
+</main>
+<script id="solver">
+// Day 12, solved in a way that can be animated: the solver returns the path, not only its
+// length. This is NOT verified. `test.js` checks it against the verified AoC/Day12.lean.
+//
+// A cell is [row, column], and its name is "row,column". A room of depth 0 is a floor plan. A
+// room of depth k + 1 is a grid of rooms of depth k. A door is an empty cell on the edge of a
+// room, if it leads to any other cell on the edge.
+const Day12 = (() => {
+  const EXPANSIONS = 8;
+  const WIDEST = 25; // cells in a floor plan, so that positions on the map are exact
+  const MOST_DOORS = 64; // in one room
+  const nameOf = (cell) => `${cell[0]},${cell[1]}`;
+  const cellOf = (name) => name.split(",").map(Number);
+  const sameCell = (a, b) => a[0] === b[0] && a[1] === b[1];
+
+  /** Parse puzzle input. Throws an Error with a readable message if it is malformed. */
+  function parse(text) {
+    const lines = text.replaceAll("\r", "").replace(/\n+$/, "").split("\n");
+    const groups = [[]];
+    for (const line of lines) line === "" ? groups.push([]) : groups.at(-1).push(line);
+    const parts = groups.filter((group) => group.length);
+    const names = [], plans = [];
+    for (let i = 0; i < parts.length; i += 3) {
+      const name = parts[i].length === 1 && parts[i][0].match(/^Room "(.)":$/u)?.[1];
+      if (!name) throw new Error(`Expected a line like Room "T": but found "${parts[i][0]}".`);
+      if (i + 2 >= parts.length) throw new Error(`Room ${name} needs two grids.`);
+      if (names.includes(name)) throw new Error(`There are two rooms named ${name}.`);
+      names.push(name);
+      plans.push([parts[i + 1], parts[i + 2]]);
+    }
+    if (!names.includes("T")) throw new Error("There is no room named T to start from.");
+    const size = plans[0][0].length;
+    if (size < 2) throw new Error("Rooms need to be at least two cells wide.");
+    const grid = (rows, name, read) => {
+      const cells = rows.map((row) => [...row]);
+      if (cells.length !== size || cells.some((row) => row.length !== size)) {
+        throw new Error(`Both grids of room ${name} need to be ${size} by ${size}.`);
+      }
+      return cells.map((row) => row.map(read));
+    };
+    const recursive = plans.map(([rows], i) => grid(rows, names[i], (c) => {
+      if (!names.includes(c)) throw new Error(`There is no room named ${c}.`);
+      return names.indexOf(c);
+    }));
+    const mundane = plans.map(([, rows], i) => grid(rows, names[i], (c) => {
+      if (c !== "." && c !== "#") throw new Error(`Unknown tile "${c}". Use . or #`);
+      return c === ".";
+    }));
+    return { size, names, start: names.indexOf("T"), recursive, mundane };
+  }
+
+  /** Dijkstra's algorithm. `next` returns [name, distance] pairs. */
+  function search(source, next) {
+    const distances = new Map([[source, 0]]), previous = new Map(), finished = new Set();
+    const heap = [[0, source]]; // the nearest is first, and each entry's parent is at (i - 1) >> 1
+    const push = (entry) => {
+      let i = heap.push(entry) - 1;
+      for (let parent; i && heap[(parent = (i - 1) >> 1)][0] > entry[0]; i = parent) heap[i] = heap[parent];
+      heap[i] = entry;
+    };
+    const pop = () => {
+      const [top, last] = [heap[0], heap.pop()];
+      if (!heap.length) return top;
+      let i = 0;
+      for (;;) {
+        let child = 2 * i + 1;
+        if (child + 1 < heap.length && heap[child + 1][0] < heap[child][0]) child++;
+        if (child >= heap.length || heap[child][0] >= last[0]) break;
+        heap[i] = heap[child];
+        i = child;
+      }
+      heap[i] = last;
+      return top;
+    };
+    while (heap.length) {
+      const [distance, at] = pop();
+      if (finished.has(at)) continue;
+      finished.add(at);
+      for (const [to, extra] of next(at)) {
+        if (distances.has(to) && distances.get(to) <= distance + extra) continue;
+        distances.set(to, distance + extra);
+        previous.set(to, at);
+        push([distance + extra, to]);
+      }
+    }
+    return { distances, previous };
+  }
+
+  /**
+   * Find the distances between the doors of every room, one depth at a time.
+   *
+   * Returns { schematic, width, steps, from, to, tables, distance, searchFrom, route }:
+   *   steps       the length of the shortest path, or null if there is no way across
+   *   from, to    where it starts and ends
+   *   tables      tables[depth][room] maps each door to a map of distances to other doors
+   *   searchFrom  (depth, room, door) => every distance the search finds inside that room
+   *   route       (depth, room, from, to) => what the shortest path between two doors visits:
+   *               { row, column, from, to, start, length } for each smaller room, or for each
+   *               cell at depth 0. `start` is how many steps it takes to get there
+   */
+  function solve(schematic, expansions = EXPANSIONS) {
+    const { size, recursive, mundane } = schematic;
+    if (size > WIDEST) throw new Error(`These rooms are too wide to draw. The limit is ${WIDEST} cells.`);
+    const tables = [];
+    const isFloor = (depth, room, row, column) => {
+      for (; depth > 0; depth--) {
+        const smaller = size ** depth;
+        room = recursive[room][Math.floor(row / smaller)][Math.floor(column / smaller)];
+        row %= smaller;
+        column %= smaller;
+      }
+      return mundane[room][row][column];
+    };
+    const neighbors = ([row, column], width) =>
+      [[row + 1, column], [row, column + 1], [row - 1, column], [row, column - 1]]
+        .filter(([r, c]) => r >= 0 && c >= 0 && r < width && c < width);
+
+    /** Where to go from a cell: across a smaller room, or into the one next to it. */
+    const nextFrom = (depth, room) => (name) => {
+      const cell = cellOf(name);
+      const smaller = size ** depth; // 1 at depth 0, so that every step leaves a "smaller room"
+      const width = size ** (depth + 1);
+      const [row, column] = cell.map((x) => Math.floor(x / smaller));
+      const links = [];
+      if (depth > 0) {
+        const inside = tables[depth - 1][recursive[room][row][column]];
+        for (const [door, distance] of inside.get(nameOf(cell.map((x) => x % smaller))) ?? []) {
+          const [r, c] = cellOf(door);
+          links.push([nameOf([row * smaller + r, column * smaller + c]), distance]);
+        }
+      }
+      for (const [r, c] of neighbors(cell, width)) {
+        if (Math.floor(r / smaller) === row && Math.floor(c / smaller) === column) continue;
+        if (isFloor(depth, room, r, c)) links.push([nameOf([r, c]), 1]);
+      }
+      return links;
+    };
+    const searchFrom = (depth, room, door) => search(nameOf(door), nextFrom(depth, room));
+
+    for (let depth = 0; depth < expansions + 2; depth++) {
+      const smaller = size ** depth, width = size ** (depth + 1);
+      const corners = [[0, 0], [0, smaller - 1], [smaller - 1, 0], [smaller - 1, smaller - 1]];
+      tables.push(recursive.map((grid, room) => {
+        const sources = new Set();
+        grid.forEach((line, row) => line.forEach((inner, column) => {
+          // A corner can lead straight into another room, even if it is not a door.
+          const doors = depth > 0 ? [...tables[depth - 1][inner].keys()].map(cellOf) : [];
+          for (const [r, c] of [...doors, ...corners]) {
+            const cell = [row * smaller + r, column * smaller + c];
+            const onEdge = cell.some((x) => x === 0 || x === width - 1);
+            if (onEdge && isFloor(depth, room, ...cell)) sources.add(nameOf(cell));
+          }
+        }));
+        const table = new Map();
+        for (const source of sources) {
+          const links = new Map();
+          for (const [name, distance] of searchFrom(depth, room, cellOf(source)).distances) {
+            if (name === source || !cellOf(name).some((x) => x === 0 || x === width - 1)) continue;
+            if (!Number.isSafeInteger(distance)) throw new Error("These paths are too long to draw exactly.");
+            links.set(name, distance);
+          }
+          if (links.size) table.set(source, links);
+          if (table.size > MOST_DOORS) {
+            throw new Error(`One of these rooms has over ${MOST_DOORS} doors, which is too many to draw.`);
+          }
+        }
+        return table;
+      }));
+    }
+
+    const distance = (depth, room, from, to) =>
+      sameCell(from, to) ? 0 : tables[depth][room].get(nameOf(from)).get(nameOf(to));
+
+    // Each route is only found in one direction, so that it is the same both ways.
+    const routes = new Map();
+    function route(depth, room, from, to) {
+      const [a, b] = [nameOf(from), nameOf(to)];
+      const id = `${depth}|${room}|${a}|${b}`;
+      if (routes.has(id)) return routes.get(id);
+      let visits = [];
+      if (a > b) {
+        const total = distance(depth, room, from, to);
+        visits = route(depth, room, to, from).map((visit) => ({ ...visit, from: visit.to, to: visit.from,
+          start: total - visit.start - visit.length })).reverse();
+      } else {
+        const { previous } = searchFrom(depth, room, from);
+        const cells = [];
+        for (let name = b; name !== undefined; name = previous.get(name)) cells.push(cellOf(name));
+        const smaller = size ** depth;
+        for (const cell of cells.reverse()) {
+          const [row, column] = cell.map((x) => Math.floor(x / smaller));
+          const inside = cell.map((x) => x % smaller);
+          const last = visits.at(-1);
+          if (last && last.row === row && last.column === column) last.to = inside;
+          else visits.push({ row, column, from: inside, to: inside });
+        }
+        let start = 0;
+        for (const visit of visits) {
+          visit.start = start;
+          visit.length = depth === 0 ? 0
+            : distance(depth - 1, recursive[room][visit.row][visit.column], visit.from, visit.to);
+          start += visit.length + 1;
+        }
+      }
+      routes.set(id, visits);
+      return visits;
+    }
+
+    const width = size ** (expansions + 2);
+    let best = { steps: null, from: null, to: null };
+    for (const [from, links] of tables.at(-1)[schematic.start]) {
+      if (cellOf(from)[1] !== 0) continue;
+      for (const [to, steps] of links) {
+        if (cellOf(to)[1] !== width - 1 || (best.steps !== null && best.steps <= steps)) continue;
+        best = { steps, from: cellOf(from), to: cellOf(to) };
+      }
+    }
+    return { schematic, width, ...best, tables, distance, searchFrom, route };
+  }
+
+  /**
+   * Where the path is after a number of steps. Returns { cell, levels }, with one level for each
+   * depth: the room it is in, where that is on the map (`row`, `column`), and which of the
+   * route's visits this is. Levels are ordered by depth, so the whole map is last.
+   */
+  function locate(solution, step) {
+    const { schematic: { size, recursive, start }, tables, route, distance } = solution;
+    const levels = [];
+    let level = { room: start, from: solution.from, to: solution.to, row: 0, column: 0, step };
+    for (let depth = tables.length - 1; depth >= 0; depth--) {
+      const visits = route(depth, level.room, level.from, level.to);
+      const index = visits.findLastIndex((visit) => visit.start <= level.step);
+      const visit = visits[index];
+      const smaller = size ** depth;
+      levels[depth] = { ...level, depth, visits, index, length: distance(depth, level.room, level.from, level.to) };
+      level = { room: recursive[level.room][visit.row][visit.column], from: visit.from, to: visit.to,
+        row: level.row + visit.row * smaller, column: level.column + visit.column * smaller,
+        step: level.step - visit.start };
+    }
+    return { cell: [level.row, level.column], levels };
+  }
+
+  /** A step of the path that is as close as it can be to the middle of the room at every depth,
+      so that we can zoom in on it without moving sideways. */
+  function centralStep(solution) {
+    const { schematic: { size, recursive, start }, tables, route } = solution;
+    const middle = (size - 1) / 2;
+    const away = ({ row, column }) => Math.max(Math.abs(row - middle), Math.abs(column - middle)) +
+      0.01 * Math.hypot(row - middle, column - middle);
+    let step = 0, room = start, { from, to } = solution;
+    for (let depth = tables.length - 1; depth >= 0; depth--) {
+      const visits = route(depth, room, from, to).filter((visit) => depth === 0 || visit.length > 0);
+      const nearest = visits.reduce((a, b) => (away(b) < away(a) ? b : a));
+      step += nearest.start;
+      room = recursive[room][nearest.row][nearest.column];
+      ({ from, to } = nearest);
+    }
+    return step;
+  }
+
+  /** A small seeded random number generator (mulberry32). */
+  function seeded(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // The doors that each type of random room connects: 0 top, 1 right, 2 bottom, 3 left.
+  const ROOM_TYPES = [
+    ["T", [1, 3]], ["H", [1, 3]], ["I", [0, 2]], ["V", [0, 2]],
+    ["L", [0, 1]], ["r", [1, 2]], ["J", [2, 3]], ["7", [0, 3]],
+    ["S", [0, 1], [2, 3]], ["Z", [0, 3], [1, 2]],
+    ["W", [0, 1, 3]], ["M", [1, 2, 3]], ["E", [0, 1, 2]], ["K", [0, 2, 3]],
+    ["X", [0, 1, 2, 3]], ["o"], ["e"],
+  ];
+
+  /**
+   * A random schematic that always has a way across. Every room has one door in the middle of
+   * each side, and connects the same doors at every depth, which keeps the tables small.
+   * `size` needs to be 3 more than a multiple of 4. `random` returns numbers in [0, 1).
+   */
+  function randomSchematic(random, size) {
+    const pick = (list) => list[Math.floor(random() * list.length)];
+    const types = ROOM_TYPES.map(([, ...groups]) => groups);
+    const joins = (type, a, b) => types[type].some((group) => group.includes(a) && group.includes(b));
+    // Cells here are numbers, row * width + column.
+    const doorsOf = (width) => {
+      const middle = (width - 1) / 2;
+      return [middle, middle * width + width - 1, (width - 1) * width + middle, middle * width];
+    };
+    const beside = (cell, width) => [
+      cell >= width && cell - width, cell % width < width - 1 && cell + 1,
+      cell < width * (width - 1) && cell + width, cell % width > 0 && cell - 1,
+    ]; // false at the edges
+
+    /** A winding path from `start` to a cell in `goals`, avoiding other cells in `used`. */
+    function wander(width, start, goals, used) {
+      let path = null;
+      for (let attempt = 0; attempt < 200; attempt++) {
+        let walk = [start];
+        for (let i = 0; i < 4000 && !goals.has(walk.at(-1)); i++) {
+          const options = beside(walk.at(-1), width)
+            .filter((cell) => cell !== false && (goals.has(cell) || cell === start || !used.has(cell)));
+          if (!options.length) break;
+          const next = pick(options);
+          const seen = walk.indexOf(next);
+          walk = seen >= 0 ? walk.slice(0, seen + 1) : [...walk, next]; // cut out loops
+        }
+        if (!goals.has(walk.at(-1))) continue;
+        if (walk.length > 1.3 * width) return walk;
+        path ??= walk;
+        if (attempt > 100) break;
+      }
+      return path;
+    }
+    /** Connect each group of doors, keeping the groups apart. */
+    function connect(width, groups) {
+      const doors = doorsOf(width);
+      for (;;) {
+        const used = new Set(groups.flat().map((door) => doors[door]));
+        const edges = [];
+        const connected = groups.every(([first, ...others]) => {
+          const goals = new Set([doors[first]]);
+          return others.every((door) => {
+            const path = wander(width, doors[door], goals, used);
+            path?.forEach((cell, i) => {
+              goals.add(cell);
+              used.add(cell);
+              if (i) edges.push([path[i - 1], cell]);
+            });
+            return path !== null;
+          });
+        });
+        if (connected) return { used, edges };
+      }
+    }
+
+    // Floor plans have rooms at odd positions, and walls between them.
+    const inner = (size - 1) / 2;
+    const mundane = types.map((groups) => {
+      const alone = [0, 1, 2, 3].filter((door) => !groups.flat().includes(door)).map((door) => [door]);
+      const { used, edges } = connect(inner, [...groups, ...alone]);
+      while (used.size < inner * inner) { // add dead ends
+        const cell = pick([...used]);
+        const next = pick(beside(cell, inner));
+        if (next === false || used.has(next)) continue;
+        used.add(next);
+        edges.push([cell, next]);
+      }
+      const plan = Array.from({ length: size }, () => Array(size).fill(false));
+      const at = (cell) => [Math.floor(cell / inner), cell % inner];
+      for (const cell of used) plan[2 * at(cell)[0] + 1][2 * at(cell)[1] + 1] = true;
+      for (const [a, b] of edges) plan[at(a)[0] + at(b)[0] + 1][at(a)[1] + at(b)[1] + 1] = true;
+      plan[0][inner] = plan[size - 1][inner] = plan[inner][0] = plan[inner][size - 1] = true;
+      return plan;
+    });
+
+    const doors = doorsOf(size);
+    const cells = [...Array(size * size).keys()];
+    const all = types.map((_, type) => type);
+    const empty = all.filter((type) => !types[type].length);
+    const recursive = types.map((groups) => {
+      for (;;) {
+        const { edges } = connect(size, groups);
+        const needed = new Map(); // the doors that each room on a path has to connect
+        const need = (cell, door) => needed.set(cell, (needed.get(cell) ?? new Set()).add(door));
+        for (const [a, b] of edges) {
+          need(a, beside(a, size).indexOf(b));
+          need(b, beside(b, size).indexOf(a));
+        }
+        groups.flat().forEach((door) => need(doors[door], door));
+        for (let attempt = 0; attempt < 40; attempt++) {
+          const grid = cells.map((cell) => {
+            // Rooms on the edge do not lead outside, except at this room's own doors.
+            const outside = [0, 1, 2, 3].filter((side) => beside(cell, size)[side] === false &&
+              !(cell === doors[side] && groups.flat().includes(side)));
+            const allowed = all.filter((type) => !types[type].flat().some((door) => outside.includes(door)));
+            if (!needed.has(cell)) return pick(random() < attempt / 40 ? empty : allowed);
+            const [first, ...others] = needed.get(cell);
+            const fitting = allowed.filter((type) => joins(type, first, first) &&
+              others.every((door) => joins(type, first, door)))
+              .sort((a, b) => types[a].flat().length - types[b].flat().length);
+            return random() < 0.8 ? fitting[0] : pick(fitting);
+          });
+          if (grid.includes(undefined)) break;
+          // Use this grid if it connects exactly the doors it should.
+          const parent = cells.flatMap((cell) => [0, 1, 2, 3].map((door) => 4 * cell + door));
+          const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+          const union = (a, b) => { parent[find(a)] = find(b); };
+          for (const cell of cells) {
+            for (const [first, ...others] of types[grid[cell]]) {
+              for (const door of others) union(4 * cell + first, 4 * cell + door);
+            }
+            if (cell % size < size - 1) union(4 * cell + 1, 4 * (cell + 1) + 3);
+            if (cell < size * (size - 1)) union(4 * cell + 2, 4 * (cell + size));
+          }
+          const roots = doors.map((cell, door) => find(4 * cell + door));
+          const wanted = (a, b) => a === b || groups.some((group) => group.includes(a) && group.includes(b));
+          if (roots.every((x, a) => roots.every((y, b) => (x === y) === wanted(a, b)))) {
+            return Array.from({ length: size }, (_, row) => grid.slice(row * size, (row + 1) * size));
+          }
+        }
+      }
+    });
+    return { size, names: ROOM_TYPES.map(([name]) => name), start: 0, recursive, mundane };
+  }
+
+  /** The schematics offered on the page: [size, seed]. */
+  const SCHEMATICS = { "Grand Hotel": [11, 196], "Lodge": [11, 80], "Cabin": [7, 2] };
+  const builtIn = (name) => randomSchematic(seeded(SCHEMATICS[name][1]), SCHEMATICS[name][0]);
+
+  return { EXPANSIONS, SCHEMATICS, builtIn, parse, solve, locate, centralStep, randomSchematic, seeded,
+    nameOf, cellOf };
+})();
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const EXPLAIN = {
+  find: "Every room is a grid of smaller rooms, ten deep. A path has to use doors to get in and out of a " +
+    "room, so we only need the distances between doors. Start with the smallest rooms, then use their " +
+    "distances to search rooms one size up, until one last search crosses the whole map.",
+  follow: "Now zoom back in on one spot along the path. Each room that looked like a single bend turns out " +
+    "to have a winding path of its own. The walker slows down as we get closer, so that it stays in view.",
+};
+const UPLOAD = "upload"; // the value of the uploaded file in the schematic menu
+const ROUTE = "#e07000", WALKER = "#c4001a", SEARCH = "#0086d1";
+const HUES = [1, 4, 3, 6, 1, 3].map((n) => `--chart-${n}`);
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+let view = "find", time = 0, playing = false;
+let waiting = false; // to play as soon as the map is in view
+let zoomedTo = null; // from 0 to 1 if the zoom was set by hand, instead of by the animation
+let stroll = -1; // where the walker is when the zoom was set by hand, from -1 to 1
+let solution, uploaded = null;
+let size, last, focus, links, searches, stages; // facts about the solution, set by `load`
+let scale = 1; // pixels per cell
+let stale = true; // whether to draw again
+
+/* ---------- Helpers ---------- */
+const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
+const mix = (a, b, t) => a + (b - a) * t;
+/** 0 up to `low`, 1 from `high`, and smooth in between. */
+const ramp = (x, low, high) => {
+  const t = clamp((x - low) / (high - low), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const commas = (n) => Math.round(n).toLocaleString("en-US");
+const compact = (n) => n.toLocaleString("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const mixColors = (a, b, t) => {
+  const parts = [a, b].map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)));
+  return `rgb(${parts[0].map((x, i) => Math.round(mix(x, parts[1][i], t))).join(" ")})`;
+};
+
+/** A canvas that is as sharp as the screen. Sizes are in CSS pixels. */
+function surface(canvas) {
+  const result = { canvas, context: canvas.getContext("2d"), width: 0, height: 0 };
+  result.fit = () => {
+    const density = Math.min(2, devicePixelRatio || 1);
+    result.width = canvas.clientWidth;
+    result.height = canvas.clientHeight;
+    canvas.width = Math.round(result.width * density);
+    canvas.height = Math.round(result.height * density);
+    result.context.setTransform(density, 0, 0, density, 0, 0);
+    stale = true;
+  };
+  new ResizeObserver(result.fit).observe(canvas);
+  return result;
+}
+const map = surface($("map")), strip = surface($("strip"));
+const shortSide = () => Math.min(map.width, map.height);
+
+/* ---------- Scale ---------- */
+const wholeMap = () => (shortSide() - 24) / solution.width;
+const closest = () => clamp(shortSide() / 20, 16, 28);
+/** The scale at which a room of this depth fills most of the map. */
+const toFit = (depth) => (depth === last ? wholeMap() : (0.85 * shortSide()) / size ** (depth + 1));
+const zoomOf = () => clamp(Math.log(scale / wholeMap()) / Math.log(closest() / wholeMap()), 0, 1);
+/** The depth of the rooms that are this many pixels wide, as a fraction. */
+const depthAt = (pixels) => clamp(Math.log(pixels / scale) / Math.log(size) - 1, 0, last);
+/** Where the top left of the map goes. The focus stays at the same place on the screen at every
+    scale, so zooming never moves the map sideways. */
+function origin() {
+  const place = (length, at) => length / 2 + (at - solution.width / 2) * wholeMap() - at * scale;
+  return [place(map.width, focus.x), place(map.height, focus.y)];
+}
+
+/* ---------- Colors ---------- */
+let colors, walls, floors, grids, thumbnails;
+function paint() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  colors = Object.fromEntries(["page", "panel", "ink", "ink-soft", "font-sans"].map((name) => [name, css(`--${name}`)]));
+  colors.floor = dark ? "#c9dbe4" : "#f7fbfc";
+  const { recursive, mundane } = solution.schematic;
+  walls = mundane.map((_, room) =>
+    mixColors(css(HUES[room % HUES.length]), dark ? "#0b1a26" : colors.ink, dark ? 0.62 : 0.4));
+  const picture = (cells, pixels, color) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size * pixels;
+    const context = canvas.getContext("2d");
+    cells.forEach((line, row) => line.forEach((cell, column) => {
+      context.fillStyle = color(cell);
+      context.fillRect(column * pixels, row * pixels, pixels, pixels);
+    }));
+    return canvas;
+  };
+  floors = mundane.map((plan) => picture(plan, 8, (open) => (open ? colors.floor : "transparent")));
+  grids = recursive.map((grid) => picture(grid, 1, (room) => walls[room]));
+  thumbnails = new Map();
+  stale = true;
+}
+
+/* ---------- Routes ----------
+   The path through a room is always the real one, found by the solver. A room that is too small
+   to see into is drawn as a single bend between its doors, and the real twists grow out of that
+   as we zoom in. The walker uses the same rules, so it is always on the path. */
+
+/** How much of a room's own route to show, from none (0) to all of it (1). */
+const detail = (pixels) => ramp(pixels, 14, 60);
+/** Where a door meets the edge of its room, as fractions of the room's width. */
+function doorway([row, column], width) {
+  const [x, y] = [(column + 0.5) / width, (row + 0.5) / width];
+  if (row === 0) return [x, 0];
+  if (column === width - 1) return [1, y];
+  return row === width - 1 ? [x, 1] : [0, y];
+}
+/** A point on the bend from one doorway to another, through the middle of the room. */
+const bend = (a, b, t) => (t < 0.5
+  ? [mix(a[0], 0.5, 2 * t), mix(a[1], 0.5, 2 * t)]
+  : [mix(0.5, b[0], 2 * t - 1), mix(0.5, b[1], 2 * t - 1)]);
+const offscreen = (x, y, width) => x > map.width || y > map.height || x + width < 0 || y + width < 0;
+
+/** Add the route between two doors to a path. The room's top left is at x, y and it is `pixels`
+    wide. Stops after `limit` steps. */
+function addRoute(path, depth, room, from, to, x, y, pixels, limit = Infinity) {
+  if (offscreen(x, y, pixels)) return;
+  const shown = detail(pixels), smaller = size ** depth, inner = pixels / size;
+  const visits = solution.route(depth, room, from, to);
+  const { recursive } = solution.schematic;
+  if (shown >= 1 && depth > 0) {
+    for (const { row, column, from: a, to: b, start, length } of visits) {
+      if (start > limit) return;
+      if (length === 0) continue; // it only touches a corner
+      addRoute(path, depth - 1, recursive[room][row][column], a, b, x + column * inner, y + row * inner, inner,
+        limit - start);
+    }
+    return;
+  }
+  const total = solution.distance(depth, room, from, to);
+  const [a, b] = [doorway(from, smaller * size), doorway(to, smaller * size)];
+  const lineTo = ([u, v]) => path.lineTo(x + u * pixels, y + v * pixels);
+  path.moveTo(x + a[0] * pixels, y + a[1] * pixels);
+  if (shown <= 0) {
+    const reached = Math.min(1, limit / total);
+    lineTo(bend(a, b, Math.min(reached, 0.5)));
+    if (reached > 0.5) lineTo(bend(a, b, reached));
+    return;
+  }
+  const between = (step, u, v) => {
+    const simple = bend(a, b, step / total);
+    lineTo([mix(simple[0], u / size, shown), mix(simple[1], v / size, shown)]);
+  };
+  for (const { row, column, from: c, to: d, start, length } of visits) {
+    if (start > limit) return;
+    if (depth === 0) {
+      between(start, column + 0.5, row + 0.5);
+      continue;
+    }
+    const [enter, leave] = [doorway(c, smaller), doorway(d, smaller)];
+    between(start, column + enter[0], row + enter[1]);
+    between(start + length / 2, column + 0.5, row + 0.5);
+    between(start + length, column + leave[0], row + leave[1]);
+  }
+  lineTo(b);
+}
+
+/** Where to draw the walker, in cells. This follows the same rules as `addRoute`. */
+function walkerAt(levels, fraction) {
+  let x = 0, y = 0, weight = 1;
+  for (let depth = last; depth >= 0; depth--) {
+    const { row, column, from, to, step, length, visits, index } = levels[depth];
+    const width = size ** (depth + 1), shown = detail(width * scale);
+    const [u, v] = bend(doorway(from, width), doorway(to, width), clamp((step + fraction) / length, 0, 1));
+    x += weight * (1 - shown) * (column + u * width);
+    y += weight * (1 - shown) * (row + v * width);
+    weight *= shown;
+    if (depth === 0) {
+      const [here, next] = [visits[index], visits[Math.min(index + 1, visits.length - 1)]];
+      x += weight * (column + mix(here.column, next.column, fraction) + 0.5);
+      y += weight * (row + mix(here.row, next.row, fraction) + 0.5);
+    }
+  }
+  return [x, y];
+}
+
+/* ---------- The map ---------- */
+/** Call `visit` for each smaller room that is on the screen. */
+function eachInside(x, y, inner, visit) {
+  const range = (start, length) => [Math.max(0, Math.floor(-start / inner)),
+    Math.min(size - 1, Math.floor((length - start) / inner))];
+  const [top, bottom] = range(y, map.height), [left, right] = range(x, map.width);
+  for (let row = top; row <= bottom; row++) {
+    for (let column = left; column <= right; column++) visit(row, column, x + column * inner, y + row * inner);
+  }
+}
+
+/** Each room's color gives way to the colors of the rooms inside it, and then to its floor plan. */
+function drawWalls(depth, room, x, y, pixels) {
+  if (offscreen(x, y, pixels)) return;
+  const { context } = map, inner = pixels / size;
+  context.fillStyle = walls[room];
+  context.fillRect(x, y, pixels + 0.6, pixels + 0.6); // slightly larger, to hide the seams
+  const shown = depth === 0 ? ramp(inner, 3, 8) : ramp(inner, 9, 40);
+  if (shown > 0) {
+    context.globalAlpha = shown;
+    context.imageSmoothingEnabled = depth === 0 && inner < 8;
+    context.drawImage((depth === 0 ? floors : grids)[room], x, y, pixels + 0.4, pixels + 0.4);
+    context.globalAlpha = 1;
+  }
+  if (depth > 0 && inner / size >= 3) {
+    eachInside(x, y, inner, (row, column, left, top) =>
+      drawWalls(depth - 1, solution.schematic.recursive[room][row][column], left, top, inner));
+  }
+}
+
+/** Like roads on a map: routes through big rooms are wide, and those in smaller rooms fade in. */
+function drawRoads(x, y) {
+  const SMALLEST = 9, WIDE = 90; // pixels
+  const { context } = map, layers = [];
+  const visit = (depth, room, x, y, pixels) => {
+    if (offscreen(x, y, pixels)) return;
+    // The roads of a very big room are all part of the roads of smaller ones.
+    if (pixels < WIDE * size) {
+      layers[depth] ??= { path: new Path2D(), pixels };
+      for (const [a, b] of links[depth][room]) addRoute(layers[depth].path, depth, room, a, b, x, y, pixels);
+    }
+    const inner = pixels / size;
+    if (depth > 0 && inner >= SMALLEST) {
+      eachInside(x, y, inner, (row, column, left, top) =>
+        visit(depth - 1, solution.schematic.recursive[room][row][column], left, top, inner));
+    }
+  };
+  visit(last, solution.schematic.start, x, y, solution.width * scale);
+  context.strokeStyle = colors.floor;
+  context.lineJoin = context.lineCap = "round";
+  layers.forEach(({ path, pixels }) => {
+    context.globalAlpha = ramp(pixels, SMALLEST, 26);
+    context.lineWidth = mix(1.5, 7, ramp(pixels, SMALLEST, WIDE));
+    context.stroke(path);
+  });
+  context.globalAlpha = 1;
+}
+
+function drawMap() {
+  const [x, y] = origin();
+  map.context.clearRect(0, 0, map.width, map.height);
+  drawWalls(last, solution.schematic.start, x, y, solution.width * scale);
+  drawRoads(x, y);
+  return [x, y];
+}
+function strokeRoute(path, alpha = 1) {
+  const { context } = map;
+  context.globalAlpha = alpha;
+  context.lineJoin = context.lineCap = "round";
+  for (const [color, width] of [["#fff", 6.5], [ROUTE, 3.4]]) {
+    context.strokeStyle = color;
+    context.lineWidth = width;
+    context.stroke(path);
+  }
+  context.globalAlpha = 1;
+}
+function drawDot(x, y, alpha = 1) {
+  const { context } = map;
+  context.globalAlpha = alpha;
+  context.beginPath();
+  context.arc(x, y, 7, 0, 7);
+  context.fillStyle = WALKER;
+  context.fill();
+  context.strokeStyle = "#fff";
+  context.lineWidth = 2.5;
+  context.stroke();
+  context.globalAlpha = 1;
+}
+
+/* ---------- Finding the path ----------
+   One stage for each depth. Each searches the room around the focus, starting from the door where
+   the path comes in, and then zooms out until the next room fits. */
+
+function searchOf(depth) {
+  if (searches[depth]) return searches[depth];
+  const { room, from } = focus.levels[depth];
+  const { distances, previous } = solution.searchFrom(depth, room, from);
+  const smaller = size ** depth, width = smaller * size;
+  const lines = [], exits = [];
+  for (const [name, distance] of distances) {
+    const cell = Day12.cellOf(name), before = previous.get(name);
+    if (before === undefined) continue;
+    if (cell.some((x) => x === 0 || x === width - 1)) exits.push({ cell, distance });
+    const start = distances.get(before), source = Day12.cellOf(before);
+    const [row, column] = cell.map((x) => Math.floor(x / smaller));
+    const across = Math.floor(source[0] / smaller) === row && Math.floor(source[1] / smaller) === column;
+    if (depth === 0) lines.push({ source, cell, start });
+    else if (across) { // otherwise, it is a step into the next room
+      lines.push({ row, column, from: source.map((x) => x % smaller), to: cell.map((x) => x % smaller), start });
+    }
+  }
+  return (searches[depth] = { lines, exits, longest: Math.max(...distances.values()) });
+}
+
+/** Which stage a time is in, and how far into it. */
+function stageAt(t) {
+  const depth = stages.findLastIndex((stage) => stage.start <= t);
+  return { depth, elapsed: t - stages[depth].start, ...stages[depth] };
+}
+
+function drawFinding() {
+  const { depth, elapsed, search, hold, zoom } = stageAt(time);
+  const { context } = map, { room, from, to } = focus.levels[depth];
+  const flood = clamp(elapsed / search, 0, 1), found = clamp((elapsed - search) / 0.5, 0, 1);
+  const leaving = zoom ? ramp(elapsed - search - hold, 0, zoom) : 0;
+  scale = toFit(depth) * (zoom ? toFit(depth + 1) / toFit(depth) : 1) ** leaving;
+  const [left, top] = drawMap();
+  const boxOf = (level) => {
+    const { row, column } = focus.levels[level];
+    return [left + column * scale, top + row * scale, size ** (level + 1) * scale];
+  };
+  const fadeAround = ([x, y, pixels], alpha) => {
+    context.globalAlpha = alpha;
+    context.fillStyle = colors.panel;
+    context.beginPath();
+    context.rect(0, 0, map.width, map.height);
+    context.rect(x, y, pixels, pixels);
+    context.fill("evenodd");
+    context.globalAlpha = 1;
+  };
+  const [x, y, pixels] = boxOf(depth), inner = pixels / size;
+  if (depth < last) {
+    fadeAround(boxOf(depth + 1), 0.7);
+    fadeAround([x, y, pixels], 0.7 * (1 - leaving));
+  }
+
+  // The search spreads from the door, as far as it gets in this many steps.
+  const { lines, exits, longest } = searchOf(depth);
+  const reach = flood * longest, visible = 1 - ramp(leaving, 0, 0.35);
+  const spread = new Path2D();
+  for (const line of lines) {
+    if (line.start >= reach) continue;
+    if (depth === 0) {
+      const t = Math.min(1, reach - line.start), at = ([row, column]) => [x + (column + 0.5) * inner, y + (row + 0.5) * inner];
+      const [a, b] = [at(line.source), at(line.cell)];
+      spread.moveTo(...a);
+      spread.lineTo(mix(a[0], b[0], t), mix(a[1], b[1], t));
+    } else {
+      addRoute(spread, depth - 1, solution.schematic.recursive[room][line.row][line.column], line.from, line.to,
+        x + line.column * inner, y + line.row * inner, inner, reach - line.start);
+    }
+  }
+  context.lineJoin = context.lineCap = "round";
+  context.strokeStyle = SEARCH;
+  context.lineWidth = depth === 0 ? 7 : 4;
+  context.globalAlpha = visible * mix(1, 0.45, found);
+  context.stroke(spread);
+  context.globalAlpha = 1;
+  if (found > 0) {
+    const path = new Path2D();
+    addRoute(path, depth, room, from, to, x, y, pixels);
+    strokeRoute(path, found);
+  }
+
+  if (visible > 0) {
+    const width = size ** (depth + 1), start = doorway(from, width);
+    drawDot(x + start[0] * pixels, y + start[1] * pixels, visible);
+    context.globalAlpha = visible;
+    context.font = `700 14px ${colors["font-sans"]}`;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    for (const { cell, distance } of exits) {
+      if (distance > reach) continue;
+      const [u, v] = doorway(cell, width);
+      const text = `${compact(distance)} ${distance === 1 ? "step" : "steps"}`;
+      const half = context.measureText(text).width / 2 + 8;
+      const labelX = clamp(x + u * pixels + (u === 0 ? -1 : u === 1 ? 1 : 0) * (half + 6), half + 4, map.width - half - 4);
+      const labelY = clamp(y + v * pixels + (v === 0 ? -1 : v === 1 ? 1 : 0) * 18, 16, map.height - 16);
+      context.fillStyle = colors.ink;
+      context.beginPath();
+      context.roundRect(labelX - half, labelY - 13, 2 * half, 26, 6);
+      context.fill();
+      context.fillStyle = colors.page;
+      context.fillText(text, labelX, labelY + 0.5);
+    }
+    context.globalAlpha = 1;
+  }
+  drawTables(depth, flood);
+
+  const cells = `${commas(size ** (depth + 1))} cells wide`;
+  $("count").innerHTML = `<b>Size ${depth + 1}</b> of ${last + 1}`;
+  $("message").textContent = depth === 0
+    ? "Start with one small room. Search from a door to find how far it is to each of the others."
+    : depth === last ? `One last search crosses the whole map: ${commas(solution.steps)} steps.`
+    : depth === 1 ? `Now a room made of those rooms, ${cells}. We already know the distances between their doors, so the search can jump from door to door.`
+    : `The same search, one size up. These rooms are ${cells}, but we still only search ${size * size} smaller ones.`;
+}
+
+/* ---------- Following the path ---------- */
+const TOUR = [4, 42, 10, 24, 4]; // seconds: walk, zoom in, walk, zoom out, walk
+const TOUR_LENGTH = TOUR.reduce((a, b) => a + b);
+
+/** How many steps to keep between the walker and the focus, so that the walker stays in view. */
+function distanceToKeep() {
+  const depth = depthAt(0.44 * shortSide()), below = Math.min(Math.floor(depth), last - 1);
+  const [a, b] = [below, below + 1].map((level) => Math.log(focus.levels[level].length));
+  return Math.min(focus.step, solution.steps - focus.step, 0.5 * Math.exp(mix(a, b, depth - below)));
+}
+
+function drawFollowing() {
+  let leg = 0, elapsed = time;
+  while (leg < TOUR.length - 1 && elapsed >= TOUR[leg]) elapsed -= TOUR[leg++];
+  const t = clamp(elapsed / TOUR[leg], 0, 1), eased = mix(t, ramp(t, 0, 1), 0.35);
+  const zoom = zoomedTo ?? [0, eased, 1, 1 - eased, 0][leg];
+  scale = wholeMap() * (closest() / wholeMap()) ** zoom;
+  // The walker is `offset` steps past the focus.
+  const keep = distanceToKeep();
+  const place = zoomedTo !== null ? stroll * keep : [mix(-focus.step, -keep, t), -keep, mix(-keep, keep, t), keep,
+    mix(keep, solution.steps - focus.step, t)][leg];
+  const offset = clamp(place, -focus.step, solution.steps - focus.step);
+  const step = focus.step + Math.floor(offset), { levels } = Day12.locate(solution, step);
+
+  const [x, y] = drawMap(), path = new Path2D();
+  addRoute(path, last, solution.schematic.start, solution.from, solution.to, x, y, solution.width * scale);
+  strokeRoute(path);
+  const [column, row] = walkerAt(levels, offset - Math.floor(offset));
+  drawDot(x + column * scale, y + row * scale);
+  drawLevels(levels);
+  $("zoom").value = zoom;
+  $("count").innerHTML = `<b>${commas(step).replace(/\d+/g, '<span class="digits">$&</span>')}</b> of ${commas(solution.steps)} steps`;
+  $("message").textContent = `The view is ${commas(Math.min(solution.width, map.width / scale))} cells wide, ` +
+    `out of ${commas(solution.width)}.`;
+}
+
+/* ---------- Under the map ---------- */
+/** A small picture of a room: its color, and the routes between its doors. */
+function thumbnail(depth, room, pixels) {
+  const id = `${depth}|${room}|${Math.round(pixels)}`;
+  if (thumbnails.has(id)) return thumbnails.get(id);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = Math.round(pixels * 2);
+  const context = canvas.getContext("2d");
+  context.scale(2, 2);
+  context.fillStyle = walls[room];
+  context.fillRect(0, 0, pixels, pixels);
+  const path = new Path2D();
+  for (const [a, b] of links[depth][room]) addRoute(path, depth, room, a, b, 0, 0, pixels);
+  context.strokeStyle = colors.floor;
+  context.lineWidth = pixels > 60 ? 4 : 2.6;
+  context.lineJoin = "round";
+  context.stroke(path);
+  thumbnails.set(id, canvas);
+  return canvas;
+}
+
+const TABLE_WIDTH = 46, TABLE_HEIGHT = 58;
+const tableRows = () => Math.ceil((links[0].length * TABLE_WIDTH) / (strip.canvas.clientWidth - 12));
+/** The distances known so far for each room type. */
+function drawTables(depth, progress) {
+  const { context } = strip, count = links[0].length, columns = Math.ceil(count / tableRows());
+  const cell = (strip.width - 12) / columns, pixels = 36;
+  context.clearRect(0, 0, strip.width, strip.height);
+  context.font = `600 12px ${colors["font-sans"]}`;
+  context.textAlign = "center";
+  context.textBaseline = "top";
+  for (let room = 0; room < count; room++) {
+    const x = 6 + ((room % columns) + 0.5) * cell - pixels / 2;
+    const y = 8 + Math.floor(room / columns) * TABLE_HEIGHT;
+    const ready = progress >= 1 || room / count < progress;
+    const level = ready ? depth : depth - 1;
+    context.drawImage(thumbnail(Math.max(0, level), room, pixels), x, y, pixels, pixels);
+    if (room === focus.levels[depth].room) {
+      context.strokeStyle = colors.ink;
+      context.lineWidth = 2.5;
+      context.strokeRect(x - 2, y - 2, pixels + 4, pixels + 4);
+    }
+    if (level < 0) continue;
+    const shortest = Math.min(...links[level][room].map(([a, b]) => solution.distance(level, room, a, b)));
+    context.fillStyle = ready ? colors.ink : colors["ink-soft"];
+    context.fillText(shortest < Infinity ? compact(shortest) : "none", x + pixels / 2, y + pixels + 5);
+  }
+}
+
+/** The room that the walker is in at every depth. */
+function drawLevels(levels) {
+  const { context } = strip, count = levels.length;
+  const pixels = Math.min(76, (strip.width - 6 * (count + 1)) / count);
+  const gap = (strip.width - count * pixels) / (count + 1), y = (strip.height - pixels) / 2;
+  const current = depthAt(1.1 * shortSide());
+  context.clearRect(0, 0, strip.width, strip.height);
+  context.lineJoin = "round";
+  levels.forEach(({ depth, room, from, to, visits, index }) => {
+    const x = gap + (last - depth) * (pixels + gap), inner = pixels / size;
+    context.drawImage(thumbnail(depth, room, pixels), x, y, pixels, pixels);
+    const path = new Path2D();
+    addRoute(path, depth, room, from, to, x, y, pixels);
+    context.strokeStyle = ROUTE;
+    context.lineWidth = 2;
+    context.stroke(path);
+    context.fillStyle = WALKER;
+    context.beginPath();
+    context.arc(x + (visits[index].column + 0.5) * inner, y + (visits[index].row + 0.5) * inner, 3.5, 0, 7);
+    context.fill();
+    const highlight = Math.max(0, 1 - Math.abs(current - depth));
+    if (highlight > 0) {
+      context.globalAlpha = highlight;
+      context.strokeStyle = colors.ink;
+      context.lineWidth = 3;
+      context.strokeRect(x - 3, y - 3, pixels + 6, pixels + 6);
+      context.globalAlpha = 1;
+    }
+  });
+}
+
+/* ---------- State ---------- */
+const lengthOf = () => (view === "find" ? stages.at(-1).start + stages.at(-1).search + stages.at(-1).hold : TOUR_LENGTH);
+
+function drawFrame() {
+  if (!solution || !map.width) return;
+  (view === "find" ? drawFinding : drawFollowing)();
+  $("scrub").value = time;
+  $("play").textContent = playing ? "Pause" : time >= lengthOf() && zoomedTo === null ? "Replay" : "Play";
+}
+
+function show(next, { play = false } = {}) {
+  view = next;
+  time = 0;
+  zoomedTo = null;
+  playing = play;
+  waiting = false;
+  for (const name of ["find", "follow"]) {
+    $(name).setAttribute("aria-selected", view === name);
+    $(name).tabIndex = view === name ? 0 : -1;
+  }
+  $("stage").setAttribute("aria-labelledby", view);
+  $("explain").textContent = EXPLAIN[view];
+  $("zoom-row").hidden = view === "find";
+  $("back").setAttribute("aria-label", view === "find" ? "Previous size" : "Zoom out by one size");
+  $("forward").setAttribute("aria-label", view === "find" ? "Next size" : "Zoom in by one size");
+  if (!solution) return;
+  $("scrub").max = lengthOf();
+  $("strip-label").textContent = view === "find"
+    ? "Every type of room, with the shortest distance between two of its doors."
+    : "The room that the walker is in at every size, from the whole map to a single floor plan.";
+  $("strip").setAttribute("aria-label", $("strip-label").textContent);
+  $("map").setAttribute("aria-label", view === "find"
+    ? `Searches of bigger and bigger rooms, up to the whole map. The shortest path takes ${commas(solution.steps)} steps`
+    : `The shortest path across the map, which takes ${commas(solution.steps)} steps`);
+  $("strip").style.height = `${view === "find" ? tableRows() * TABLE_HEIGHT + 8 : 92}px`;
+  stale = true;
+}
+
+function load(schematic) {
+  let problem = null;
+  solution = null;
+  try {
+    const solved = Day12.solve(schematic);
+    if (solved.steps === null) throw new Error("There is no way across this map.");
+    solution = solved;
+  } catch (e) { problem = e.message; }
+  $("problem").hidden = !problem;
+  $("reason").textContent = problem ?? "";
+  $("player").hidden = !solution;
+  $("upload-error").hidden = true;
+  if (solution) {
+    size = schematic.size;
+    last = solution.tables.length - 1;
+    const step = Day12.centralStep(solution), { cell, levels } = Day12.locate(solution, step);
+    focus = { step, levels, x: cell[1] + 0.5, y: cell[0] + 0.5 };
+    searches = [];
+    // Each pair of doors that connect. Find every route now, so that the animation never waits.
+    links = solution.tables.map((rooms, depth) => rooms.map((table, room) =>
+      [...table].flatMap(([a, others]) => [...others.keys()].filter((b) => a < b).map((b) => {
+        const pair = [Day12.cellOf(a), Day12.cellOf(b)];
+        solution.route(depth, room, ...pair);
+        return pair;
+      }))));
+    // How long each search takes to show, in seconds.
+    let start = 0;
+    stages = solution.tables.map((_, depth) => {
+      const [search, hold, zoom] = depth === last ? [4, 3, 0] : depth < 2 ? [3.8, 1.6, 2.6]
+        : depth === 2 ? [2.4, 0.8, 2.2] : [1.3, 0.3, 1.7];
+      const stage = { start, search, hold, zoom };
+      start += search + hold + zoom;
+      return stage;
+    });
+    paint();
+  }
+  show("find");
+}
+
+/** Whether most of the map is in the window. */
+function inView() {
+  const box = $("map").getBoundingClientRect();
+  return Math.min(box.bottom, innerHeight) - Math.max(box.top, 0) >= 0.6 * Math.min(box.height, innerHeight);
+}
+function advance(seconds) {
+  if (zoomedTo !== null) {
+    stroll += seconds / 6;
+    if (stroll > 1) stroll = -1;
+    return;
+  }
+  time = Math.min(lengthOf(), time + seconds);
+  if (time < lengthOf()) return;
+  if (view === "find") show("follow", { play: true });
+  else playing = false;
+}
+let previousTick = 0;
+requestAnimationFrame(function tick(now) {
+  if (waiting && solution && inView()) {
+    waiting = false;
+    playing = true;
+  }
+  if (playing && solution) advance((Math.min(now - previousTick, 100) / 1000) * Number($("speed").value));
+  if (playing || stale) {
+    stale = false;
+    drawFrame();
+  }
+  previousTick = now;
+  requestAnimationFrame(tick);
+});
+new MutationObserver(() => solution && paint())
+  .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+let laidOut = 0;
+new ResizeObserver(([{ contentRect }]) => { // the number of rows of tables depends on the width
+  if (contentRect.width === laidOut || !solution || view !== "find") return;
+  laidOut = contentRect.width;
+  $("strip").style.height = `${tableRows() * TABLE_HEIGHT + 8}px`;
+}).observe($("stage"));
+
+/* ---------- Controls ---------- */
+for (const name of ["find", "follow"]) {
+  $(name).onclick = () => show(name, { play: !reducedMotion.matches });
+  $(name).onkeydown = (e) => {
+    if (!/^Arrow(Left|Right)$/.test(e.key)) return;
+    const other = name === "find" ? "follow" : "find";
+    $(other).click();
+    $(other).focus();
+  };
+}
+function seek(t) {
+  playing = waiting = false;
+  zoomedTo = null;
+  time = clamp(t, 0, lengthOf());
+  stale = true;
+}
+/** Set the zoom by hand. The walker keeps going past the focus, over and over. */
+function zoomTo(zoom) {
+  if (zoomedTo === null) stroll = -1;
+  waiting = false;
+  zoomedTo = clamp(zoom, 0, 1);
+  stale = true;
+}
+$("play").onclick = () => {
+  if (!playing && zoomedTo === null && time >= lengthOf()) time = 0;
+  playing = !playing;
+  waiting = false;
+  stale = true;
+};
+const oneSize = () => Math.log(size) / Math.log(closest() / wholeMap());
+$("back").onclick = () => {
+  if (view === "follow") return zoomTo(Number($("zoom").value) - oneSize());
+  const { depth, elapsed } = stageAt(time);
+  seek(stages[elapsed > 0.05 ? depth : Math.max(0, depth - 1)].start);
+};
+$("forward").onclick = () => {
+  if (view === "follow") return zoomTo(Number($("zoom").value) + oneSize());
+  const { depth } = stageAt(time);
+  seek(depth < last ? stages[depth + 1].start : lengthOf());
+};
+$("scrub").oninput = (e) => seek(Number(e.target.value));
+$("zoom").oninput = (e) => zoomTo(Number(e.target.value));
+$("map").addEventListener("wheel", (e) => { // pinching a trackpad also counts as Ctrl and the wheel
+  if (view !== "follow" || !(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  zoomTo((zoomedTo ?? zoomOf()) - e.deltaY * 0.0008);
+}, { passive: false });
+
+for (const name of Object.keys(Day12.SCHEMATICS)) $("schematics").append(new Option(name, name));
+const start = (schematic) => {
+  load(schematic);
+  waiting = !reducedMotion.matches;
+};
+$("schematics").onchange = () => {
+  const name = $("schematics").value;
+  start(name === UPLOAD ? uploaded : Day12.builtIn(name));
+};
+$("random").onclick = () => {
+  $("schematics").selectedIndex = -1;
+  // In rare cases, the path is too long to draw exactly.
+  do start(Day12.randomSchematic(Math.random, Math.random() < 0.3 ? 7 : 11)); while (!solution);
+};
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  $("file").value = ""; // so that choosing the same file again counts as a change
+  if (!file) return;
+  try {
+    uploaded = Day12.parse(await file.text());
+    $("schematics").querySelector(`[value=${UPLOAD}]`)?.remove();
+    $("schematics").append(new Option(file.name, UPLOAD));
+    $("schematics").value = UPLOAD;
+    start(uploaded);
+  } catch (e) {
+    $("upload-reason").textContent = `${file.name}: ${e.message}`;
+    $("upload-error").hidden = false;
+  }
+};
+
+start(Day12.builtIn(Object.keys(Day12.SCHEMATICS)[0]));
+</script>
+</body>
+</html>

@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tuning a Barcode</title>
+<meta name="description" content="A damaged barcode was printed by repeating a few colors. Cut it into longer and longer rows until the colors snap into stripes.">
+<script src="../fjord/theme.js"></script>
+<link rel="stylesheet" href="../fjord/tokens.css">
+<link rel="stylesheet" href="../fjord/bundle.css">
+<style>
+  body { margin: 0; }
+  main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
+    display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
+  .fj-tabs [role=tabpanel] { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  #inputs { width: auto; }
+  #board { display: block; width: 100%; height: clamp(300px, 60vh, 600px); border-radius: var(--radius-lg);
+    background: var(--panel); }
+  #status { min-height: 58px; gap: var(--space-2) var(--space-5); }
+  #count b { font-size: 28px; line-height: 34px; font-weight: 800; }
+  #count .digits { font-variant-numeric: tabular-nums; } /* but not the commas, which would look too wide */
+  #message { flex: 1; min-width: 260px; }
+  #scrub { flex: 1; min-width: 140px; accent-color: var(--water); }
+  #play { min-width: 96px; }
+  #speed { width: auto; }
+  .labeled { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .fj-fold > p { max-width: none; }
+  @media (max-width: 600px) {
+    #board { height: 46vh; }
+    #status { display: grid; gap: 0; min-height: 96px; align-content: start; }
+    #count b { font-size: 22px; line-height: 28px; }
+    #message { min-width: 0; font-size: 15px; line-height: 20px; }
+    #scrub { order: 1; flex-basis: 100%; }
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="fj">
+<main>
+  <nav class="fj-nav" aria-label="Site"><b>Advent of Code 2026</b><a href="../index.html">All Visualizations</a></nav>
+  <h1 class="fj-title">Day 4: Tuning a Barcode</h1>
+
+  <div class="fj-row">
+    <select id="inputs" class="fj-input" aria-label="Barcode"></select>
+    <button id="random" class="fj-btn secondary">Random Barcode</button>
+    <input id="file" type="file" accept=".txt,text/plain">
+    <label for="file" class="fj-btn secondary">Upload Input</label>
+  </div>
+  <div id="upload-error" class="fj-note danger" role="alert" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
+    <div><b>Upload Failed</b><span id="upload-reason"></span></div>
+  </div>
+
+  <div class="fj-tabs">
+    <div role="tablist" aria-label="Puzzle part">
+      <button role="tab" id="part1" aria-controls="stage">Part 1: Many Barcodes</button>
+      <button role="tab" id="part2" aria-controls="stage">Part 2: One Long Barcode</button>
+    </div>
+    <div role="tabpanel" id="stage">
+      <p id="explain"></p>
+      <div id="problem" class="fj-note warning" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.1"/></svg>
+        <div><b>Nothing to Draw</b><span id="reason"></span></div>
+      </div>
+      <div id="player" class="fj-stack">
+        <canvas id="board" role="img"></canvas>
+        <div id="status" class="fj-row"><div id="count"></div><div id="message"></div></div>
+        <div class="fj-row">
+          <button id="play" class="fj-btn">Play</button>
+          <button id="back" class="fj-btn secondary" aria-label="One step back">‹</button>
+          <button id="forward" class="fj-btn secondary" aria-label="One step forward">›</button>
+          <input id="scrub" type="range" min="0" step="0.01" value="0" aria-label="Position in the animation">
+          <label class="labeled">Speed <select id="speed" class="fj-input">
+            <option value="0.5">Slow</option><option value="1" selected>Normal</option>
+            <option value="2">Fast</option><option value="4">Very Fast</option>
+          </select></label>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
+
+  <details class="fj-fold">
+    <summary>How do we know this is the fewest instructions?</summary>
+    <p>If the printer has some number of instructions, then tiles in the same column always come from the same
+      instruction. So a column with two colors rules that number out. If no column has two, we can read the
+      instructions off the columns. We try every number in order, so the first that works is the smallest.</p>
+    <p>The original solution is written in Lean, a language that can also check proofs. We proved that its
+      answer is the length of the shortest instructions that reproduce the barcode, for every barcode with at
+      least one color.</p>
+    <p>This page has its own solver in JavaScript, which also counts the columns that conflict. That one is
+      not proved correct. Instead, we test it against the Lean solution on many random barcodes. Both must
+      agree on the answer, on which numbers of instructions work, and on every count of conflicts. Lean also
+      checks that the instructions reproduce the barcode.</p>
+    <p>The difference is in what each method covers. The proof holds for every barcode, while the tests only
+      vouch for the ones they tried, so a rare bug could still slip through. The tests also do not check the
+      drawing code.</p>
+  </details>
+</main>
+<script id="solver">
+// Day 4, solved in a way that can be animated: the solver returns what happens for every number
+// of instructions. This is NOT verified. `test.js` checks it against the verified AoC/Day04.lean.
+//
+// A barcode is a list of color letters, with null for colors that are unreadable.
+const Day04 = (() => {
+  const LONGEST = 30_000; // colors in all of the lines
+  const COLORS = [..."roygbv"];
+
+  /** Parse puzzle input into one barcode for each line. Throws an Error if it is malformed. */
+  function parse(text) {
+    const trimmed = text.replaceAll("\r", "").replace(/\n+$/, "");
+    const lines = trimmed === "" ? [] : trimmed.split("\n").map((line) => [...line]);
+    const unknown = lines.flat().find((letter) => letter !== "?" && !COLORS.includes(letter));
+    if (unknown !== undefined) throw new Error(`Unknown color "${unknown}". Use r, o, y, g, b, v, or ?`);
+    return lines.map((line) => line.map((letter) => (letter === "?" ? null : letter)));
+  }
+
+  /**
+   * Try to print a barcode with this many instructions, repeating them until it is long enough.
+   *
+   * Returns { instructions, conflicts, count }: the first readable color that needs each
+   * instruction, or null if there is none, whether another color conflicts with it, and how
+   * many instructions have a conflict.
+   */
+  function tryLength(barcode, length) {
+    const instructions = Array(length).fill(null), conflicts = Array(length).fill(false);
+    let count = 0;
+    barcode.forEach((color, i) => {
+      const slot = i % length;
+      if (color === null || instructions[slot] === color) return;
+      if (instructions[slot] === null) instructions[slot] = color;
+      else if (!conflicts[slot]) {
+        conflicts[slot] = true;
+        count++;
+      }
+    });
+    return { instructions, conflicts, count };
+  }
+
+  /** Count the conflicts for 1 instruction, then 2, and so on until there are none. The full
+      length of the barcode always works. */
+  function solve(barcode) {
+    if (!barcode.length) throw new Error("There is a blank line, which is not a barcode.");
+    if (barcode.length > LONGEST) throw new Error(`These barcodes are too long. The limit is ${LONGEST} colors.`);
+    const counts = [];
+    do counts.push(tryLength(barcode, counts.length + 1).count); while (counts.at(-1) > 0);
+    return { counts, fewest: counts.length };
+  }
+
+  const solvePart1 = (barcodes) => barcodes.map(solve);
+  function solvePart2(barcodes) {
+    if (!barcodes.flat().length) throw new Error("There are no colors.");
+    return solve(barcodes.flat());
+  }
+
+  /** A small seeded random number generator (mulberry32). */
+  function seeded(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  /** A barcode printed with random instructions, damaged, and cut into short lines. */
+  function randomBarcodes(random, { instructions, length, readable }) {
+    const pick = (n) => Math.floor(random() * n);
+    const printed = Array.from({ length: instructions }, () => COLORS[pick(6)]);
+    const barcode = Array.from({ length }, (_, i) => (random() < readable ? printed[i % instructions] : null));
+    const lines = [];
+    while (barcode.length) lines.push(barcode.splice(0, 2 + pick(9)));
+    return lines;
+  }
+
+  /** The barcodes offered on the page. */
+  const BUILT_IN = {
+    "Medium Barcode": () => randomBarcodes(seeded(11), { instructions: 53, length: 1850, readable: 0.34 }),
+    "Short Barcode": () => randomBarcodes(seeded(4), { instructions: 14, length: 160, readable: 0.45 }),
+    "Long Barcode": () => randomBarcodes(seeded(7), { instructions: 211, length: 6000, readable: 0.34 }),
+  };
+  const randomInput = (random) => randomBarcodes(random,
+    { instructions: 20 + Math.floor(random() * 80), length: 2000, readable: 0.35 });
+
+  return { COLORS, BUILT_IN, parse, tryLength, solvePart1, solvePart2, seeded, randomBarcodes, randomInput };
+})();
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const UPLOAD = "upload"; // the value of the uploaded file in the menu
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let uploaded = null;
+let timeline = null; // in seconds: { starts, end }, where `starts` has the start of each step
+let time = 0, playing = false;
+let waiting = false; // to play as soon as the drawing is in view
+let stale = true; // whether to draw again
+
+/* ---------- Helpers ---------- */
+const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
+const mix = (a, b, t) => a + (b - a) * t;
+/** 0 up to `low`, 1 from `high`, and smooth in between. */
+const ramp = (x, low, high) => {
+  const t = clamp((x - low) / (high - low), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const commas = (n) => n.toLocaleString("en-US");
+/** The last step that has started. */
+const stepAt = (t) => Math.max(0, timeline.starts.findLastIndex((start) => start <= t));
+function setCount(strong, rest) {
+  const b = document.createElement("b");
+  b.append(...strong.split(/(\d+)/).map((part) => {
+    if (!/\d/.test(part)) return part;
+    const digits = document.createElement("span");
+    digits.className = "digits";
+    digits.textContent = part;
+    return digits;
+  }));
+  $("count").replaceChildren(b, ` ${rest}`);
+}
+
+const canvas = $("board"), context = canvas.getContext("2d");
+let width = 0, height = 0; // of the canvas, in CSS pixels
+function fit() {
+  const density = Math.min(2, devicePixelRatio || 1);
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  canvas.width = Math.round(width * density);
+  canvas.height = Math.round(height * density);
+  context.setTransform(density, 0, 0, density, 0, 0);
+  stale = true;
+}
+new ResizeObserver(fit).observe(canvas);
+
+let colors;
+function readColors() {
+  const style = getComputedStyle(document.documentElement);
+  colors = Object.fromEntries(["page", "panel", "ink", "ink-soft", "border", "border-strong", "water", "barn",
+    "spruce", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "font-sans"]
+    .map((name) => [name, style.getPropertyValue(`--${name}`).trim()]));
+  stale = true;
+}
+readColors();
+new MutationObserver(readColors)
+  .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+const EXPLAIN = {
+  1: "A printer repeats its instructions until the barcode is long enough. So start a new row each time they " +
+    "repeat: if every column has only one color, that many instructions are enough. Gray tiles are " +
+    "unreadable, so they fit any color.",
+  2: "Now all of the lines are pieces of one long barcode. Try 1 instruction, then 2, and so on. When the " +
+    "number is right, the colors suddenly line up into stripes.",
+};
+const COLORS = { r: "#d0342c", o: "#e67e00", y: "#e8c500", g: "#2f9e54", b: "#2478c8", v: "#8a4fd0" };
+const CHART = 84; // the height of the chart in part 2
+const HEADER = 44; // the height of the instructions
+let part = 1, barcodes;
+let plan; // for each barcode that this part shows: { barcode, counts, fewest, firstStep, total }
+
+/** Which barcode a step shows, and how many instructions it tries. */
+function trialAt(step) {
+  const item = plan[plan.findLastIndex(({ firstStep }) => firstStep <= step)];
+  return { item, length: step - item.firstStep + 1 };
+}
+let latest = {}; // the last trial, so that we only work it out once
+function tryLength(barcode, length) {
+  if (latest.barcode !== barcode || latest.length !== length) {
+    latest = { barcode, length, ...Day04.tryLength(barcode, length) };
+  }
+  return latest;
+}
+
+function draw() {
+  const step = stepAt(time), { item, length } = trialAt(step), { barcode, fewest } = item;
+  const { instructions, conflicts, count } = tryLength(barcode, length);
+  // Tiles stay the same size for the whole barcode. If there are too many columns, show the first ones.
+  const room = height - HEADER - 16 - (part === 2 ? CHART : 0);
+  const tileWidth = clamp((width - 24) / (fewest + 2), 7, 44);
+  const tileHeight = clamp(room / Math.max(Math.ceil(barcode.length / fewest), Math.min(barcode.length, 10)), 5, Math.max(tileWidth, 24));
+  const columns = Math.min(length, Math.floor((width - 24) / tileWidth)), gap = tileWidth > 20 ? 3 : 1;
+  const left = (width - columns * tileWidth) / 2, top = HEADER + 8;
+  const filled = count === 0 ? ramp(time - timeline.starts[step], 0.1, 1.2) : 0;
+
+  const tile = (x, y, high, color, alpha) => {
+    context.globalAlpha = alpha;
+    context.fillStyle = color ? COLORS[color] : colors.border;
+    context.fillRect(x, y, tileWidth - gap, high - gap);
+    if (tileWidth < 22 || high < 18) return;
+    context.fillStyle = color ? "#fff" : colors["ink-soft"];
+    context.font = `700 14px ${colors["font-sans"]}`;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(color ?? "?", x + (tileWidth - gap) / 2, y + (high - gap) / 2 + 0.5);
+  };
+  for (let row = 0; row * tileHeight < room && row * length < barcode.length; row++) {
+    for (let column = 0; column < columns && row * length + column < barcode.length; column++) {
+      const color = barcode[row * length + column], y = top + row * tileHeight, x = left + column * tileWidth;
+      tile(x, y, tileHeight, color, color === null ? 0.45 : conflicts[column] ? 0.35 : 1);
+      // Once there are no conflicts, print the unreadable colors too.
+      if (color === null && instructions[column] && filled * (columns + room / tileHeight) > column + row) {
+        tile(x, y, tileHeight, instructions[column], 0.6);
+      }
+    }
+  }
+  for (let column = 0; column < columns; column++) {
+    const x = left + column * tileWidth;
+    if (!conflicts[column]) tile(x, 10, 26, instructions[column], 1);
+    else {
+      context.globalAlpha = 1;
+      context.fillStyle = colors.barn;
+      context.fillRect(x, 31, tileWidth - gap, 4);
+    }
+  }
+  context.globalAlpha = 1;
+  if (part === 2) drawChart(item, length);
+  describe(item, length, count, columns);
+}
+
+/** The share of columns with a conflict, for every number of instructions so far. */
+function drawChart({ counts, fewest }, length) {
+  const bar = (width - 24) / Math.max(fewest, 40), bottom = height - 10, tallest = CHART - 24;
+  for (let n = 1; n <= length; n++) {
+    context.fillStyle = n === length ? colors.ink : colors["border-strong"];
+    context.globalAlpha = n === length ? 1 : 0.6;
+    const tall = (counts[n - 1] / n) * tallest;
+    context.fillRect(12 + (n - 1) * bar, bottom - tall, Math.max(bar - (bar > 3 ? 1 : 0), n === length ? 2 : 0.5), tall);
+  }
+  context.globalAlpha = 1;
+  context.strokeStyle = colors["border-strong"];
+  context.lineWidth = 1;
+  context.strokeRect(12, bottom + 0.5, width - 24, 0);
+  if (length === fewest) {
+    context.fillStyle = colors.spruce;
+    context.beginPath();
+    context.arc(Math.min(width - 18, 12 + (fewest - 0.5) * bar), bottom - 6, 6, 0, 7);
+    context.fill();
+  }
+  context.fillStyle = colors["ink-soft"];
+  context.font = `600 13px ${colors["font-sans"]}`;
+  context.textAlign = "left";
+  context.textBaseline = "alphabetic";
+  context.fillText("Share of columns with a conflict", 12, bottom - tallest - 8);
+}
+
+function describe(item, length, count, columns) {
+  const things = `${commas(length)} ${length === 1 ? "instruction" : "instructions"}`;
+  if (part === 1) setCount(`Line ${commas(plan.indexOf(item) + 1)}`, `of ${commas(plan.length)}`);
+  else setCount(commas(length), length === 1 ? "instruction" : "instructions");
+  let message = count > 0
+    ? `With ${things}, ${commas(count)} of ${commas(length)} ${length === 1 ? "columns conflicts" : `columns ${count === 1 ? "conflicts" : "conflict"}`}.`
+    : `With ${things}, no columns conflict. No smaller number works.`;
+  if (length === 1 && count > 0) message = "With 1 instruction, the only column has a conflict.";
+  if (length === 1 && count === 0) message = "With 1 instruction, there are no conflicts.";
+  if (columns < length) message += ` This shows the first ${columns} columns.`;
+  $("message").textContent = message;
+  if (part === 1) {
+    const total = document.createElement("b");
+    total.textContent = commas(item.total - (count > 0 ? item.fewest : 0));
+    $("message").append(" Total so far: ", total, ".");
+  }
+}
+
+/* ---------- State ---------- */
+function showPart(next) {
+  part = next;
+  for (const n of [1, 2]) {
+    $(`part${n}`).setAttribute("aria-selected", part === n);
+    $(`part${n}`).tabIndex = part === n ? 0 : -1;
+  }
+  $("stage").setAttribute("aria-labelledby", `part${part}`);
+  $("explain").textContent = EXPLAIN[part];
+  if (!barcodes.length) return restart(null, "There are no barcodes.");
+  let firstStep = 0, total = 0;
+  try {
+    const solved = part === 1 ? Day04.solvePart1(barcodes) : [Day04.solvePart2(barcodes)];
+    plan = solved.map(({ counts, fewest }, i) => {
+      const item = { barcode: part === 1 ? barcodes[i] : barcodes.flat(), counts, fewest, firstStep, total: total += fewest };
+      firstStep += fewest;
+      return item;
+    });
+  } catch (e) { return restart(null, e.message); }
+  // Go faster if there is a lot to show. In part 2, start slow, and slow down again near the end.
+  const starts = [];
+  let end = 0;
+  if (part === 1) {
+    const pace = Math.min(1, 240 / (0.5 * total + plan.length));
+    for (const { fewest } of plan) {
+      for (let n = 1; n <= fewest; n++) {
+        starts.push(end);
+        end += pace * (n < fewest ? 0.5 : 1.5);
+      }
+    }
+    canvas.setAttribute("aria-label", `${plan.length} barcodes, each cut into rows of the right length`);
+  } else {
+    const { fewest } = plan[0], quick = Math.min(0.1, 14 / fewest);
+    for (let n = 1; n <= fewest; n++) {
+      starts.push(end);
+      end += n < 8 ? 0.4 : fewest - n < 8 ? mix(0.5, quick, (fewest - n) / 8) : quick;
+    }
+    end += 2.5;
+    canvas.setAttribute("aria-label", "One long barcode, cut into rows of different lengths until the colors line up");
+  }
+  restart({ starts, end });
+}
+function load(next) {
+  barcodes = next;
+  showPart(part);
+}
+
+/* ---------- Playing ---------- */
+/** Show a new timeline from the start, or the reason why there is not one. */
+function restart(next, problem = null) {
+  timeline = next;
+  time = 0;
+  playing = waiting = false;
+  $("problem").hidden = !problem;
+  $("reason").textContent = problem ?? "";
+  $("player").hidden = !timeline;
+  if (timeline) $("scrub").max = timeline.end;
+  stale = true;
+}
+function seek(t) {
+  playing = waiting = false;
+  time = clamp(t, 0, timeline.end);
+  stale = true;
+}
+/** Whether most of the drawing is in the window. */
+function inView() {
+  const box = canvas.getBoundingClientRect();
+  return Math.min(box.bottom, innerHeight) - Math.max(box.top, 0) >= 0.6 * Math.min(box.height, innerHeight);
+}
+let previousTick = 0;
+requestAnimationFrame(function tick(now) {
+  if (waiting && timeline && inView()) {
+    waiting = false;
+    playing = true;
+  }
+  if (playing) {
+    const next = Math.min(timeline.end, time + (Math.min(now - previousTick, 100) / 1000) * Number($("speed").value));
+    time = next;
+    if (time >= timeline.end) playing = false;
+  }
+  if ((playing || stale) && timeline && width) {
+    stale = playing;
+    context.clearRect(0, 0, width, height);
+    draw();
+    $("scrub").value = time;
+    $("play").textContent = playing ? "Pause" : time >= timeline.end ? "Replay" : "Play";
+  }
+  previousTick = now;
+  requestAnimationFrame(tick);
+});
+
+/* ---------- Controls ---------- */
+$("play").onclick = () => {
+  if (!playing && time >= timeline.end) time = 0;
+  playing = !playing;
+  waiting = false;
+  stale = true;
+};
+$("back").onclick = () => seek(timeline.starts.findLast((start) => start < time - 0.01) ?? 0);
+$("forward").onclick = () => seek(timeline.starts.find((start) => start > time) ?? timeline.end);
+$("scrub").oninput = (e) => seek(Number(e.target.value));
+for (const n of [1, 2]) {
+  $(`part${n}`).onclick = () => {
+    showPart(n);
+    waiting = !reducedMotion.matches;
+  };
+  $(`part${n}`).onkeydown = (e) => {
+    if (!/^Arrow(Left|Right)$/.test(e.key)) return;
+    $(`part${3 - n}`).click();
+    $(`part${3 - n}`).focus();
+  };
+}
+
+for (const name of Object.keys(Day04.BUILT_IN)) $("inputs").append(new Option(name, name));
+function start(input) {
+  $("upload-error").hidden = true;
+  load(input);
+  waiting = !reducedMotion.matches;
+}
+$("inputs").onchange = () => {
+  const name = $("inputs").value;
+  start(name === UPLOAD ? uploaded : Day04.BUILT_IN[name]());
+};
+$("random").onclick = () => {
+  $("inputs").selectedIndex = -1;
+  start(Day04.randomInput(Math.random));
+};
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  $("file").value = ""; // so that choosing the same file again counts as a change
+  if (!file) return;
+  try {
+    uploaded = Day04.parse(await file.text());
+    $("inputs").querySelector(`[value=${UPLOAD}]`)?.remove();
+    $("inputs").append(new Option(file.name, UPLOAD));
+    $("inputs").value = UPLOAD;
+    start(uploaded);
+  } catch (e) {
+    $("upload-reason").textContent = `${file.name}: ${e.message}`;
+    $("upload-error").hidden = false;
+  }
+};
+
+start(Object.values(Day04.BUILT_IN)[0]());
+</script>
+</body>
+</html>
