@@ -11,6 +11,11 @@ meta import AoC.Util.Parse
 The input is a map of a forest: a grid where `#` is a tree and `.` is bare
 ground. Part 1 counts the grid-aligned squares that have a tree at each corner,
 and Part 2 counts the squares at any rotation.
+
+Looking at every set of four trees would be slow. Instead, we look at pairs of trees: a
+square has exactly one edge that points rightward and either level or downward, and that
+edge determines the other two corners. `card_gridSquares` and `card_squares` say that
+counting these edges counts every square exactly once.
 -/
 
 @[expose] public section
@@ -150,6 +155,56 @@ theorem card_squares (trees : Finset Pos) :
           (corner q (corner p q q) (corner p q q)),
         by simp only [corner]; omega, by simp only [corner]; omega,
         (turn _ _).trans ((turn _ _).trans ((turn p q).trans e.symm))⟩
+
+/-- `s` is the four corners of a square whose sides follow the grid. -/
+def IsGridSquare (s : Finset Pos) : Prop :=
+  ∃ row col side : ℤ, 0 < side ∧
+    s = {⟨row, col⟩, ⟨row, col + side⟩, ⟨row + side, col⟩, ⟨row + side, col + side⟩}
+
+open Classical in
+/-- `gridSquares` counts exactly the sets of trees that are the four corners of a
+grid-aligned square, each of them once. -/
+theorem card_gridSquares (trees : Finset Pos) :
+    (gridSquares trees).card = (trees.powerset.filter IsGridSquare).card := by
+  refine Finset.card_bij
+    (fun e _ => {e.1, e.2, corner e.1 e.2 e.1, corner e.1 e.2 e.2}) ?_ ?_ ?_
+  · rintro ⟨⟨a,b⟩, ⟨c,d⟩⟩ h
+    simp only [gridSquares, squares, Finset.mem_filter, Finset.mem_product] at h
+    obtain ⟨⟨⟨hl, hr⟩, hc, -, h₁, h₂⟩, e⟩ := h
+    simp only [Finset.mem_filter, Finset.mem_powerset]
+    obtain rfl : a = c := e
+    replace hc : b < d := hc
+    refine ⟨by simp only [Finset.insert_subset_iff, Finset.singleton_subset_iff]; exact ⟨hl, hr, h₁, h₂⟩, a, b, d - b, by omega, ?_⟩
+    ext ⟨x, y⟩
+    simp only [Finset.mem_insert, Finset.mem_singleton, corner, Pos.mk.injEq] at *
+    omega
+  · rintro ⟨⟨a,b⟩, ⟨c,d⟩⟩ h ⟨⟨a',b'⟩, ⟨c',d'⟩⟩ h' e
+    simp only [gridSquares, squares, Finset.mem_filter, Finset.mem_product] at h h'
+    dsimp only at e
+    have m₁ := (Finset.ext_iff.1 e ⟨a,b⟩).1 (by simp)
+    have m₂ := (Finset.ext_iff.1 e ⟨a',b'⟩).2 (by simp)
+    have m₃ := (Finset.ext_iff.1 e ⟨c,d⟩).1 (by simp)
+    have m₄ := (Finset.ext_iff.1 e ⟨c',d'⟩).2 (by simp)
+    simp only [Finset.mem_insert, Finset.mem_singleton, corner, Pos.mk.injEq, Prod.mk.injEq] at *
+    omega
+  · intro s h
+    simp only [Finset.mem_filter, Finset.mem_powerset] at h
+    obtain ⟨hs, r, c, k, hk, rfl⟩ := h
+    simp only [Finset.insert_subset_iff, Finset.singleton_subset_iff] at hs
+    refine ⟨(⟨r,c⟩, ⟨r,c+k⟩), ?_, ?_⟩
+    · obtain ⟨h1, h2, h3, h4⟩ := hs
+      have e1 : r + (c + k - c) = r + k := by ring
+      have e2 : c - (r - r) = c := by ring
+      have e3 : c + k - (r - r) = c + k := by ring
+      refine Finset.mem_filter.2 ⟨Finset.mem_filter.2 ⟨Finset.mem_product.2 ⟨h1, h2⟩, ?_⟩, rfl⟩
+      simp only [corner, e1, e2, e3]
+      exact ⟨by omega, le_rfl, h3, h4⟩
+    · ext ⟨x, y⟩
+      simp only [Finset.mem_insert, Finset.mem_singleton, corner, Pos.mk.injEq]
+      omega
+
+/-- info: 'AoC.Day03.card_gridSquares' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms card_gridSquares
 
 /-- info: 'AoC.Day03.card_squares' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms card_squares

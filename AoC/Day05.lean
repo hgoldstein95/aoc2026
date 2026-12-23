@@ -13,6 +13,11 @@ A microwave shows a number, starting at 0, and each button changes the number in
 its own way. Part 1 asks for the sum of all the numbers that can be reached with
 at most three button presses. Part 2 limits the screen to four digits, and asks
 for the sum of all the numbers that can be reached with any number of presses.
+
+Part 1 follows the rules directly (`mem_reachable`). In Part 2 there are only 10,000 numbers that the screen
+can show, so we keep pressing every button on every new number until nothing new appears.
+`mem_allReachable` says that this finds exactly the numbers that some sequence of presses
+can produce.
 -/
 
 @[expose] public section
@@ -170,6 +175,29 @@ private theorem saturate_spec (buttons : List Button) (seen latest : Finset Scre
     · obtain ⟨⟨n, hn, b, hb, rfl⟩, -⟩ := (hnew m).1 hm
       exact hc n (hT n (hsub hn)) b hb
 
+/-- `reachable` finds exactly the numbers that some sequence of at most `k` button presses
+can produce, starting from 0. -/
+theorem mem_reachable (buttons : List Button) (k n : ℕ) :
+    n ∈ reachable buttons k ↔ ∃ presses : List Button,
+      presses.length ≤ k ∧ presses ⊆ buttons ∧ presses.foldl press 0 = n := by
+  induction k generalizing n with
+  | zero =>
+    simp only [reachable, Finset.mem_singleton]
+    constructor
+    · rintro rfl; exact ⟨[], by simp⟩
+    · rintro ⟨p, hp, -, rfl⟩; simp [List.length_eq_zero_iff.1 (Nat.le_zero.1 hp)]
+  | succ k ih =>
+    simp only [reachable, Finset.mem_union, Finset.mem_biUnion, List.mem_toFinset, List.mem_map, ih]
+    constructor
+    · rintro (⟨p, hp, hs, rfl⟩ | ⟨_, ⟨p, hp, hs, rfl⟩, b, hb, rfl⟩)
+      · exact ⟨p, by omega, hs, rfl⟩
+      · exact ⟨p ++ [b], by simp [hp], by simp [hs, hb], by simp⟩
+    · rintro ⟨p, hp, hs, rfl⟩
+      rcases List.eq_nil_or_concat p with rfl | ⟨q, b, rfl⟩
+      · exact .inl ⟨[], by simp⟩
+      · simp only [List.concat_eq_append, List.length_append, List.length_singleton, List.append_subset, List.cons_subset] at hp hs
+        exact .inr ⟨_, ⟨q, by omega, hs.1, rfl⟩, b, hs.2.1, by simp⟩
+
 /-- `allReachable` finds exactly the numbers that some sequence of button presses
 can produce, starting from 0. -/
 theorem mem_allReachable (buttons : List Button) (n : Screen) :
@@ -194,6 +222,9 @@ theorem mem_allReachable (buttons : List Button) (n : Screen) :
         rw [List.cons_subset] at hp
         exact ih hp.2 _ (h₂ m hm b hp.1)
     exact this presses hp 0 (h₁ (by simp))
+
+/-- info: 'AoC.Day05.mem_reachable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms mem_reachable
 
 /-- info: 'AoC.Day05.mem_allReachable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms mem_allReachable

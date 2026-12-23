@@ -13,6 +13,11 @@ r, o, y, g, b, v. Each instruction names a color, and the robot moves forward
 to the next waypoint of that color. Part 1 asks how far the robot travels.
 Part 2 reorders the program greedily, so that each move is as long as possible,
 and asks how far the robot travels then.
+
+Both parts run the spec directly. The interesting result is about Part 2: the greedy
+order is the best possible one (`rearrange_optimal`). Its distance also has a closed form
+(`totalDistance_rearrange`): 6 for each instruction, minus a small loss that depends only
+on which colors appear in the program.
 -/
 
 @[expose] public section

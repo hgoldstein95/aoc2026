@@ -33,6 +33,19 @@
   #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
   #message b { font-family: var(--font-mono); font-variant-ligatures: none; overflow-wrap: anywhere; }
   .fj-fold > p { max-width: none; }
+  /* On a phone, leave as much room as possible for the drawing. */
+  @media (max-width: 600px) {
+    #player { gap: var(--space-2); padding: var(--space-2) 0; }
+    #status { min-height: 60px; flex-wrap: nowrap; }
+    #count { white-space: nowrap; }
+    #count b { font-size: 26px; line-height: 30px; }
+    #message { min-width: 0; font-size: 15px; line-height: 20px; }
+    #controls { gap: var(--space-2); }
+    #play { min-width: 84px; }
+    #scrub { order: 1; flex-basis: 100%; }
+    .speed { margin-left: auto; }
+    .speed span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -67,12 +80,12 @@
       </div>
       <div id="player" class="fj-stack">
         <div id="status" class="fj-row"><div id="count"></div><div id="message"></div></div>
-        <div class="fj-row">
+        <div id="controls" class="fj-row">
           <button id="play" class="fj-btn">Play</button>
           <button id="back" class="fj-btn secondary" aria-label="One step back">‹</button>
           <button id="forward" class="fj-btn secondary" aria-label="One step forward">›</button>
           <input id="scrub" type="range" min="0" step="0.01" value="0" aria-label="Position in the animation">
-          <label class="speed">Speed <select id="speed" class="fj-input">
+          <label class="speed"><span>Speed</span> <select id="speed" class="fj-input">
             <option value="0.5">Slow</option><option value="1.2" selected>Normal</option>
             <option value="4">Fast</option><option value="12">Very Fast</option>
           </select></label>
@@ -243,6 +256,7 @@ const UPLOAD = "upload"; // the value of the uploaded file in the seed menu
 
 let part = 1, parameters = Object.values(Day08.SEEDS)[0], uploaded = null;
 let plan, time = 0, playing = false;
+let waiting = false; // to play as soon as the drawing is in view
 
 /* ---------- Drawing ---------- */
 const el = (name, attributes = {}, parent) => {
@@ -540,7 +554,8 @@ function refresh({ autoplay = false } = {}) {
     plan = part === 1 ? Day08.solvePart1(current) : Day08.solvePart2(current);
   } catch (e) { problem = e.message; }
   const steps = plan ? plan.frames.length - 1 : 0;
-  playing = autoplay && steps > 0;
+  playing = false;
+  waiting = autoplay && steps > 0;
   $("scrub").max = steps;
   for (const id of ["play", "back", "forward", "scrub"]) $(id).disabled = steps === 0;
   $("explain").textContent = EXPLAIN[part];
@@ -569,14 +584,35 @@ function load(next) {
   refresh();
 }
 function seek(t) {
-  playing = false;
+  playing = waiting = false;
   time = Math.max(0, Math.min(t, plan ? plan.frames.length - 1 : 0));
   drawFrame();
+}
+
+/** Whether the controls and the window's edges leave most of the drawing in view, or as much
+    of it as could fit. */
+function inView() {
+  const box = $("scroller").getBoundingClientRect();
+  const room = innerHeight - $("player").offsetHeight;
+  const shown = Math.min(box.bottom, $("player").getBoundingClientRect().top, innerHeight) - Math.max(box.top, 0);
+  return shown >= 0.6 * Math.min(box.height, room);
+}
+/** Scroll the page to the drawing if it is mostly hidden. */
+function reveal() {
+  if (!plan || inView()) return;
+  const box = $("scroller").getBoundingClientRect();
+  const room = innerHeight - $("player").offsetHeight - 16;
+  scrollBy({ top: box.height > room ? box.top : box.bottom - room,
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 function choosePart(n) { part = n; refresh(); }
 
 let previousTick = 0;
 requestAnimationFrame(function tick(now) {
+  if (waiting && inView()) {
+    waiting = false;
+    playing = true;
+  }
   if (playing) {
     const end = plan.frames.length - 1;
     time = Math.min(end, time + (Math.min(now - previousTick, 100) / 1000) * Number($("speed").value));
@@ -599,10 +635,12 @@ for (const n of [1, 2]) {
 $("play").onclick = () => {
   if (!playing && time >= plan.frames.length - 1) time = 0;
   playing = !playing;
+  waiting = false;
   drawFrame();
+  if (playing) reveal();
 };
-$("back").onclick = () => seek(Math.ceil(time) - 1);
-$("forward").onclick = () => seek(Math.floor(time) + 1);
+$("back").onclick = () => { seek(Math.ceil(time) - 1); reveal(); };
+$("forward").onclick = () => { seek(Math.floor(time) + 1); reveal(); };
 $("scrub").oninput = (e) => seek(Number(e.target.value));
 
 for (const name of Object.keys(Day08.SEEDS)) $("seeds").append(new Option(name, name));

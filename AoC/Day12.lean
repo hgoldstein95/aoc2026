@@ -10,10 +10,16 @@ meta import AoC.Util.Parse
 # Day 12
 
 A schematic describes room types. A room deployed recursively is a grid of other
-rooms, and a room deployed mundanely is a grid of walls and floor. After eight
-expansions the map is far too large to draw, so we find distances across it one
-depth at a time: a table for each room type gives the distances between the cells
-on its edge, and tables for bigger rooms are built from those of smaller ones.
+rooms, and a room deployed mundanely is a grid of walls and floor. The puzzle starts
+from one recursive room, expands all of its rooms recursively eight times, and then
+makes them all mundane. It asks for the fewest steps from the left side of the
+resulting map to the right. There is no Part 2.
+
+The map is far too large to search. Instead, we make a table for each room type, with
+the distances between the cells on its edge. A path can only enter or leave a room
+through its edge, so the tables for one size of room are enough to make the tables for
+the next size up. `fewestSteps_eq_some_iff` says that the answer is the length of a
+shortest path across the whole map.
 -/
 
 @[expose] public section
@@ -26,7 +32,7 @@ namespace AoC.Day12
 structure Schematic (n r : ℕ) where
   /-- The room to deploy at each row and column of a recursive room. -/
   recursive : Fin r → Fin n → Fin n → Fin r
-  /-- Whether each row and column of a mundane room is empty space. -/
+  /-- Whether the cell at each row and column of a mundane room is empty space. -/
   mundane : Fin r → Fin n → Fin n → Bool
   /-- The room that the whole workshop consists of. -/
   start : Fin r
@@ -1053,6 +1059,7 @@ def part1 (text : String) : Except String String := do
 def solution : Solution where
   day := 12
   part1 := part1
+  parts := [1]
 
 /-! ## Examples -/
 

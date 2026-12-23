@@ -13,6 +13,11 @@ A password is hidden in a long string, which grows from a short seed by repeated
 copying part of itself, reversed, onto its end. Part 1 asks for the password. Part 2
 puts it so far along that the string cannot be built, so we trace each letter of the
 password back to the seed instead.
+
+Part 1 builds the string directly, and that is the spec for both parts. For Part 2, we
+work out which step added a letter, and so which earlier letter it was copied from, and
+repeat that until we reach the seed. `tracePassword_eq_password` says that this gives the
+same password as building the string, if the seed has at least two letters.
 -/
 
 @[expose] public section
@@ -45,8 +50,8 @@ def parse (s : String) : Except String Parameters := do
     start := ← Parse.nat (← parseField "Password start" start)
     length := ← Parse.nat (← parseField "Password length" length) }
 
-/-- With at least two letters in the seed, every step has enough letters to copy. The
-tightest is step 2, which copies letters 2 and 3 when there is one more than the seed. -/
+/-- Step `n` copies letters `n` to `2 * n - 1`, so they have to exist by then. With two
+letters in the seed they always do, though steps 2 and 3 have none to spare. -/
 def seedLongEnough (parameters : Parameters) : Bool :=
   2 ≤ parameters.seed.length
 
@@ -68,7 +73,9 @@ def extend (goal steps n : ℕ) (letters : List Char) : List Char :=
   | steps + 1 =>
     if goal ≤ letters.length then letters else extend goal steps (n + 1) (step n letters)
 
-/-- Each step adds at least one letter, so `goal` steps are always enough. -/
+/-- The password: `length` letters of the extended string, from position `start` on,
+counting from 1. Unless the seed is empty, each step adds at least one letter, so `goal`
+steps are enough. -/
 def password (parameters : Parameters) : List Char :=
   let goal := parameters.start - 1 + parameters.length
   ((extend goal goal 1 parameters.seed).drop (parameters.start - 1)).take parameters.length
@@ -236,6 +243,33 @@ theorem tracePassword_eq_password {parameters : Parameters}
     simp only [List.length_map, List.length_range] at h₁
     simp only [List.getElem_map, List.getElem_range, List.getElem_take, List.getElem_drop]
     rw [List.getD_eq_getElem _ _ (by omega)]
+
+/-- If the seed has at least two letters, then the password has the length that was asked
+for, so no letters are missing. -/
+theorem length_password (p : Parameters) (h : seedLongEnough p) :
+    (password p).length = p.length := by
+  obtain ⟨seed, start, length⟩ := p
+  have hs : 2 ≤ seed.length := by simpa [seedLongEnough] using h
+  have key : ∀ steps n (l : List Char), 2 * n + 1 ≤ l.length → 2 ≤ l.length → ∀ goal, goal ≤ l.length + steps →
+      goal ≤ (extend goal steps (n+1) l).length := by
+    intro steps
+    induction steps with
+    | zero => intro n l _ _ goal hg; simpa [extend] using hg
+    | succ k ih =>
+      intro n l hl hl2 goal hg
+      have hlen : (step (n+1) l).length = l.length + (n+1) := by
+        simp only [step, List.length_append, List.length_reverse, List.length_take, List.length_drop]; omega
+      rw [extend]
+      split
+      · assumption
+      · exact ih _ _ (by omega) (by omega) _ (by omega)
+  have := key (start - 1 + length) 0 seed (by omega) hs (start - 1 + length) (by omega)
+  simp only [password, List.length_take, List.length_drop]
+  simp only [zero_add] at this
+  omega
+
+/-- info: 'AoC.Day08.length_password' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms length_password
 
 /-- info: 'AoC.Day08.tracePassword_eq_password' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms tracePassword_eq_password

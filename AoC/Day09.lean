@@ -14,6 +14,13 @@ could have any shape. Every trace connects in exactly two directions, so its nei
 can narrow down what it must be. Part 1 deduces as many shapes as it can this way, and
 asks how long they all take to print. Part 2 adds that the traces form a single loop,
 and asks how long the fully repaired board takes.
+
+We keep a list of possible shapes for every position, and drop shapes that do not fit
+their neighbors until nothing changes. The order of these deductions does not matter
+(`within_deduce`), and they never rule out a real repair (`eq_of_deduce`). Part 2 also drops
+shapes that would close a loop too early. If that decides every shape, then the board is
+the only possible repair (`repairLoop_solved`). It may not: then Part 2 reports the partly
+repaired board as an error, since the rest could need a search.
 -/
 
 @[expose] public section
@@ -283,8 +290,8 @@ theorem deduce_within (sketch : Sketch height width) :
   narrowAll_induction (P := fun options => Within options (initialOptions sketch))
     (fun _ h p _ ht => h p (mem_narrow.1 ht).1) _ fun _ => List.Subset.refl _
 
-/-- The result is the largest table of options that is stuck. So the order of deductions
-does not matter. Suppose we drop options that do not fit their neighbors in some other
+/-- Among the options that the sketch allows, `deduce` leaves the largest ones that are
+stuck: any others that are stuck are within them. So the order of deductions does not matter. Suppose we drop options that do not fit their neighbors in some other
 order, until we are stuck. We never drop anything in this table, since it is stuck too,
 and we cannot end up with anything more, since it is the largest. -/
 theorem within_deduce {sketch : Sketch height width} {options : Options height width}

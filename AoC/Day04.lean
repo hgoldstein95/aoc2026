@@ -15,6 +15,10 @@ unreadable. A printer makes barcodes by repeating a list of colors until the
 barcode is long enough. Part 1 asks for the fewest instructions that reproduce
 each barcode, added up over all the barcodes. In Part 2 the lines are really the
 pieces of one long barcode.
+
+We try 1 instruction, then 2, and so on. For each length, one pass over the barcode fills
+in the instructions, and gives up at the first color that conflicts with an earlier one.
+`fewestInstructions_isLeast` says that the first length that works is the minimum.
 -/
 
 @[expose] public section
@@ -37,6 +41,10 @@ def parse (s : String) : Except String (List Barcode) :=
 /-- The puzzle promises that each line is a barcode, so none is blank. -/
 def noEmptyBarcodes (barcodes : List Barcode) : Bool :=
   barcodes.all (· ≠ [])
+
+/-- Part 2 joins the lines into one barcode, so some of them may be blank, but not all. -/
+def notAllEmpty (barcodes : List Barcode) : Bool :=
+  barcodes.flatten ≠ []
 
 /-! ## Spec -/
 
@@ -302,7 +310,10 @@ def solution : Solution where
       throw "puzzle promise broken: blank barcode"
     return toString (part1 barcodes)
   part2 s := do
-    return toString (part2 (← parse s))
+    let barcodes ← parse s
+    unless notAllEmpty barcodes do
+      throw "puzzle promise broken: the barcode is empty"
+    return toString (part2 barcodes)
 
 /-! ## Examples -/
 
@@ -348,5 +359,9 @@ def colors (s : String) : List Color :=
 
 -- Broken promise: a blank line between barcodes.
 #guard !noEmptyBarcodes [[none], [], [none]]
+-- That is fine in Part 2, but a barcode with no colors at all is not.
+#guard (solution.part2 "?r\n\nv").toOption == some "2"
+#guard !notAllEmpty [[], []]
+#guard (solution.part2 "\n").toOption == none
 
 end AoC.Day04

@@ -13,6 +13,12 @@ A list of instructions describes where some named locations are, often in terms 
 each other. Part 1 asks for the coordinates of the one named `SHOVEL`, which can be
 found by following the instructions forward. Part 2 asks for the one named `X`, which
 takes solving a system of linear equations.
+
+Part 1 is an interpreter that sweeps over the instructions until it learns nothing new.
+Part 2 is Gaussian elimination. `locate_eq_some_iff` says that it finds a point exactly
+when the instructions do not contradict each other and leave only that point possible.
+Part 1 also has to agree with this solver, because the interpreter alone can miss a
+contradiction.
 -/
 
 @[expose] public section
@@ -151,8 +157,9 @@ def sweepAll (instructions : List Instruction) (sweeps : ℕ) (known : Known) : 
     let next := sweep instructions known
     if next.length = known.length then known else sweepAll instructions sweeps next
 
-/-- Every location that can be found by following the instructions forward. Each sweep
-but the last finds something, so there are never more sweeps than instructions. -/
+/-- Every location that can be found by following the instructions forward. A sweep
+that finds something finds a location with its own instruction, so as many sweeps as
+instructions are enough. -/
 def interpret (instructions : List Instruction) : Known :=
   sweepAll instructions instructions.length []
 
@@ -566,11 +573,12 @@ theorem locate_eq_of_interpret {instructions : List Instruction} {name : Name} {
 
 /-! ## Solution -/
 
-/-- The puzzle implies that all descriptions of a location agree. This checks the ones
-that the interpreter could follow, so it can miss a contradiction (see `Consistent`). -/
-def descriptionsAgree (instructions : List Instruction) (known : Known) : Bool :=
-  instructions.all fun i =>
-    (follow known i.description).all fun point => known.lookup i.name = some point
+/-- The puzzle implies that the instructions do not contradict each other. The interpreter
+can miss a contradiction, but the solver cannot. So if the solver agrees that `name` is at
+`point`, then it really is, by `locate_eq_some_iff`. This never rejects consistent
+instructions, by `locate_eq_of_interpret`. -/
+def solverAgrees (instructions : List Instruction) (name : Name) (point : Point) : Bool :=
+  locate instructions name = some point
 
 /-- The puzzle implies that the answer has whole coordinates. -/
 def isWhole (point : Point) : Bool :=
@@ -585,11 +593,10 @@ def solution : Solution where
   day := 7
   part1 s := do
     let instructions ← parse s
-    let known := interpret instructions
-    unless descriptionsAgree instructions known do
-      throw "puzzle promise broken: two descriptions of a location disagree"
-    let some point := known.lookup "SHOVEL"
+    let some point := (interpret instructions).lookup "SHOVEL"
       | throw "puzzle promise broken: following the instructions does not lead to the shovel"
+    unless solverAgrees instructions "SHOVEL" point do
+      throw "puzzle promise broken: the instructions contradict each other"
     showPoint point
   part2 s := do
     let some point := locate (← parse s) "X"
@@ -625,6 +632,9 @@ def example_ : List Instruction :=
 -- Broken promises: descriptions that disagree, no way to the shovel, and an inexact half.
 #guard (solution.part1 "SHOVEL is at 1,2\nSHOVEL is at 1,2").toOption == some "1,2"
 #guard (solution.part1 "SHOVEL is at 1,2\nSHOVEL is at 1,3").toOption == none
+-- A contradiction that the interpreter never sees, since it cannot reach X or A.
+#guard (solution.part1 "SHOVEL is at 1,2\nX is +1,+1 from A\nA is +1,+1 from X").toOption == none
+#guard !solverAgrees [⟨"A", .at (1, 2)⟩, ⟨"A", .at (1, 3)⟩] "A" (1, 2)
 #guard (solution.part1 "SHOVEL is +1,+1 from A\nA is +1,+1 from SHOVEL").toOption == none
 #guard (solution.part1 "SHOVEL is between A and B\nA is at 0,0\nB is at 0,1").toOption == none
 

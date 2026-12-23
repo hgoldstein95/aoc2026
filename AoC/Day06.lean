@@ -13,6 +13,12 @@ A square grid of lights, wired to their neighbors, has been tangled up. All we
 know is which lights are connected. Part 1 asks which light is in the middle once
 the grid is untangled. Part 2 says where three of the lights belong, and asks where
 another one ends up once the grid is turned and flipped to match.
+
+We find a corner, walk along one edge, and then fill in the rows below it. The result is
+checked, so if we return a grid then it is right (`isUntangling_of_untangle`), and we
+always find one if it exists (`untangle_isSome`). Every other way to untangle the wires is
+a turn or flip of that one (`isUntangling_iff_mem_orientations`), so Part 2 only has to try
+8 of them (`mem_possibleLocations`, `locate_eq_some_iff`).
 -/
 
 @[expose] public section
@@ -640,7 +646,10 @@ private theorem middle_toGrid {n : ℕ} (hn : 0 < n) (f : ℕ → ℕ → Light)
   have : n / 2 < n := by omega
   simp [middle, toGrid, this]
 
-/-! ## Theorems -/
+/-! ## Theorems
+
+Most of these assume that there is at least one wire, since the search for a grid starts
+from a corner, and corners are recognized by their wires. -/
 
 /-- The graph whose vertices are the lights and whose edges are the wires. -/
 def wireGraph (wires : List Wire) : SimpleGraph {light // light ∈ lights wires} :=
@@ -727,14 +736,15 @@ theorem isUntangling_of_untangle {wires : List Wire} {grid : Grid}
     exact Option.some.inj h ▸ hg
   · simp at h
 
-/-- If there is an untangling, we find one. -/
+/-- If there is at least one wire, and the wires can be untangled, then we find a way. -/
 theorem untangle_isSome {wires : List Wire} (hw : wires ≠ []) {grid : Grid}
     (h : IsUntangling wires grid) : (untangle wires).isSome := by
   obtain ⟨f, -, hf⟩ := h.layout
   obtain ⟨g, hg, -⟩ := hf.untangle_eq hw
   simp [hg]
 
-/-- Every untangling has the same light in the middle. -/
+/-- If the grid has an odd number of rows, then every untangling has the same light in the
+middle. (With an even number there is no middle, and `middle` depends on the orientation.) -/
 theorem middle_unique {wires : List Wire} (hw : wires ≠ []) {grid grid' : Grid}
     (h : IsUntangling wires grid) (h' : IsUntangling wires grid') (hodd : Odd grid.length) :
     middle grid = middle grid' := by
@@ -788,13 +798,57 @@ theorem isUntangling_iff_mem_orientations {wires : List Wire} (hw : wires ≠ []
     · exact hf.flip.transpose.flip.transpose.transpose
 
 /-- `possibleLocations` finds every place that `light` could end up in any untangling
-that fits the targets, and nowhere else. -/
+that fits the targets, and nowhere else. What it means to fit is in `locate_eq_some_iff`. -/
 theorem mem_possibleLocations {wires : List Wire} (hw : wires ≠ []) {grid : Grid}
     (h : IsUntangling wires grid) (first : Target) (others : List Target) (light : Light)
     (location : ℤ × ℤ) :
     location ∈ possibleLocations grid first others light ↔
       ∃ grid', IsUntangling wires grid' ∧ locate grid' first others light = some location := by
   simp [possibleLocations, isUntangling_iff_mem_orientations hw h]
+
+/-- `locate` finds where `light` ends up when the grid slides, without turning, to put every
+target where it belongs. It fails if no single shift does that. -/
+theorem locate_eq_some_iff (grid : Grid) (first : Target) (others : List Target) (light : Light)
+    (location : ℤ × ℤ) :
+    locate grid first others light = some location ↔
+      ∃ shift : ℤ × ℤ,
+        (∀ t ∈ first :: others, ∃ p, position grid t.1 = some p ∧ p + shift = t.2) ∧
+        ∃ p, position grid light = some p ∧ p + shift = location := by
+  have loop : ∀ shift : ℤ × ℤ, ((forIn others PUnit.unit fun t _ => (do
+      guard ((← position grid t.1) + shift = t.2); pure (ForInStep.yield PUnit.unit)) : Option PUnit) = some PUnit.unit ↔
+      ∀ t ∈ others, ∃ p, position grid t.1 = some p ∧ p + shift = t.2) := by
+    intro shift
+    induction others with
+    | nil => simp
+    | cons t others ih =>
+      rw [List.forIn_cons, List.forall_mem_cons, ← ih]
+      cases position grid t.1 with
+      | none => simp
+      | some p => by_cases h : p + shift = t.2 <;> simp [h, guard]
+  unfold locate
+  cases hp : position grid first.1 with
+  | none => simp [hp]
+  | some p =>
+    cases hq : position grid light with
+    | none => simp
+    | some q =>
+      have hloop := loop (first.2 - p)
+      constructor
+      · intro h
+        obtain ⟨_, h₀, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain rfl := Option.some.inj h₀
+        obtain ⟨_, h₁, h₂⟩ := Option.bind_eq_some_iff.1 h
+        exact ⟨first.2 - p, List.forall_mem_cons.2 ⟨⟨p, hp, by abel⟩, hloop.1 h₁⟩, q, rfl,
+          Option.some.inj h₂⟩
+      · rintro ⟨shift, hall, _, hq', rfl⟩
+        obtain rfl := Option.some.inj hq'
+        obtain ⟨⟨p', hp', he⟩, hothers⟩ := List.forall_mem_cons.1 hall
+        obtain rfl := Option.some.inj (hp.symm.trans hp')
+        obtain rfl : shift = first.2 - p := by rw [← he]; abel
+        exact Option.bind_eq_some_iff.2 ⟨p, rfl, Option.bind_eq_some_iff.2 ⟨_, hloop.2 hothers, rfl⟩⟩
+
+/-- info: 'AoC.Day06.locate_eq_some_iff' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms locate_eq_some_iff
 
 /-- info: 'AoC.Day06.exists_isUntangling_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms exists_isUntangling_iff
@@ -861,6 +915,7 @@ def exampleWires : List Wire :=
 #guard untangle exampleWires == some [[7, 8, 3], [5, 6, 1], [2, 9, 4]]
 #guard (solution.part1 exampleText).toOption == some "6"
 
+#guard position [[4, 9, 2], [1, 6, 5], [3, 8, 7]] 5 == some (2, 1)
 #guard (untangle exampleWires).map (possibleLocations · (1, (11, 20))
   [(2, (10, 22)), (3, (12, 20))] 7) == some [(12, 22)]
 -- Broken promises: targets that no orientation fits, and too few targets to decide.

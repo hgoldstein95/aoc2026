@@ -8,6 +8,16 @@ meta import AoC.Util.Parse
 
 /-!
 # Day 11
+
+A program changes a single number, the accumulator, with instructions that add to it or
+subtract it from something. Some only run if the accumulator is above or below a limit.
+Part 1 asks what the program turns 2026 into. Part 2 asks how many starting values it turns
+into 2026.
+
+Part 1 is an interpreter, `run`. Part 2 runs the program backwards from 2026, keeping track
+of every value that the accumulator could have had, as a list of intervals.
+`mem_inputsFor` says that the final intervals hold exactly the right starting values, and
+`count_inputsFor` that adding up their sizes counts each one once.
 -/
 
 @[expose] public section

@@ -13,6 +13,9 @@ node visualizations/build.js && python3 -m http.server -d _site
 - `dayNN/index.html`: a visualization. Its `<title>` and `<meta name="description">` become
   its card. Other files are only published if they are in `dayNN/assets/`.
 
+Every push to `main` and every pull request runs the tests below, with a fixed seed
+(`.github/workflows/check.yml`). Add a new page's test there too.
+
 The website is public, so never put puzzle inputs or puzzle text in a page.
 
 ## Day 8

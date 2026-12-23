@@ -20,6 +20,9 @@ is that robots are interchangeable: when one blocks another, they can swap shelt
 
 Part 2 sends every instruction to all robots of a region at once. Its spec follows each
 robot separately, and its solution searches the joint positions of all robots with A*.
+`fewestBroadcasts_eq_some_iff` says that this finds the minimum. The spec assumes that no
+robot can reach another, which we check at runtime (`robotsSeparate`). Then they can never
+collide (`never_collide`).
 -/
 
 @[expose] public section
