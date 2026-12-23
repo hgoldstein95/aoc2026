@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Password from a Seed</title>
+<meta name="description" content="A string keeps copying part of itself backwards. Watch it grow, then find letters 100 trillion places along without building it.">
+<script src="../fjord/theme.js"></script>
+<link rel="stylesheet" href="../fjord/tokens.css">
+<link rel="stylesheet" href="../fjord/bundle.css">
+<style>
+  body { margin: 0; }
+  main { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-7);
+    display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
+  .fj-tabs [role=tabpanel] { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  #seeds { width: auto; }
+  #scroller { overflow-x: auto; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--panel); }
+  #board { display: block; margin: 0 auto; }
+  #board text { font-family: var(--font-sans); fill: var(--ink); }
+  #board .tile text { font-weight: 700; text-anchor: middle; dominant-baseline: central; fill: #fff; }
+  #board .soft { fill: var(--ink-soft); }
+  #board.finished .tile:not(.password) { opacity: .25; }
+  /* The board can be taller than the window, so keep the controls in view. */
+  #player { position: sticky; bottom: 0; padding: var(--space-3) 0; background: var(--page); }
+  #status { min-height: 52px; gap: var(--space-2) var(--space-5); }
+  #count b { font-size: 38px; line-height: 42px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #message { flex: 1; min-width: 220px; }
+  #scrub { flex: 1; min-width: 160px; accent-color: var(--water); }
+  #play { min-width: 96px; }
+  #speed { width: auto; }
+  .speed { display: flex; gap: var(--space-2); align-items: center; font-weight: 700; font-size: 16px; }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+  #message b { font-family: var(--font-mono); font-variant-ligatures: none; overflow-wrap: anywhere; }
+  .fj-fold > p { max-width: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="fj">
+<main>
+  <nav class="fj-nav" aria-label="Site"><b>Advent of Code 2026</b><a href="../index.html">All Visualizations</a></nav>
+  <h1 class="fj-title">Day 8: Password from a Seed</h1>
+
+  <div class="fj-row">
+    <select id="seeds" class="fj-input" aria-label="Seed"></select>
+    <button id="random" class="fj-btn secondary">Random Seed</button>
+    <input id="file" type="file" accept=".txt,text/plain">
+    <label for="file" class="fj-btn secondary">Upload Input</label>
+  </div>
+  <div id="upload-error" class="fj-note danger" role="alert" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6"/></svg>
+    <div><b>Upload Failed</b><span id="upload-reason"></span></div>
+  </div>
+
+  <div class="fj-tabs">
+    <div role="tablist" aria-label="Puzzle part">
+      <button role="tab" id="part1" aria-controls="stage">Part 1: Build the String</button>
+      <button role="tab" id="part2" aria-controls="stage">Part 2: Trace It Back</button>
+    </div>
+    <div role="tabpanel" id="stage">
+      <p id="explain"></p>
+      <p id="parameters" class="fj-row"></p>
+      <div id="scroller" tabindex="0" role="group" aria-label="Drawing"><svg id="board" role="img"></svg></div>
+      <div id="problem" class="fj-note warning">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.1"/></svg>
+        <div><b>Nothing to Draw</b><span id="reason"></span></div>
+      </div>
+      <div id="player" class="fj-stack">
+        <div id="status" class="fj-row"><div id="count"></div><div id="message"></div></div>
+        <div class="fj-row">
+          <button id="play" class="fj-btn">Play</button>
+          <button id="back" class="fj-btn secondary" aria-label="One step back">‹</button>
+          <button id="forward" class="fj-btn secondary" aria-label="One step forward">›</button>
+          <input id="scrub" type="range" min="0" step="0.01" value="0" aria-label="Position in the animation">
+          <label class="speed">Speed <select id="speed" class="fj-input">
+            <option value="0.5">Slow</option><option value="1.2" selected>Normal</option>
+            <option value="4">Fast</option><option value="12">Very Fast</option>
+          </select></label>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="fj-small fj-soft">An uploaded file stays in your browser.</p>
+
+  <details class="fj-fold">
+    <summary>How do we know this is the right password?</summary>
+    <p>Part 1 can follow the puzzle’s rules directly. Part 2 cannot, because the string would have over 100
+      trillion letters. It works out which step added a letter, and so which earlier letter it was copied
+      from, and repeats that until it reaches the seed.</p>
+    <p>The original solution is written in Lean, a language that can also check proofs. We proved that tracing
+      letters back gives the same password as building the string, for every seed with at least two letters
+      and every password position.</p>
+    <p>This page has its own solver in JavaScript, which records every step for the animation. That one is not
+      proved correct. Instead, we test it against the Lean solution on many random seeds. Both must give the
+      same password, copy every letter from the same place, and trace it back through the same positions.</p>
+    <p>The difference is in what each method covers. The proof holds for every seed, while the tests only vouch
+      for the ones they tried, so a rare bug could still slip through. The tests also do not check the drawing
+      code.</p>
+  </details>
+</main>
+<script id="solver">
+// Day 8, solved in a way that can be animated: both solvers return where every letter was
+// copied from. This is NOT verified. `test.js` checks it against the verified AoC/Day08.lean.
+//
+// Positions count from 0, as in Lean. In part 2 they are BigInts, so they are always exact.
+const Day08 = (() => {
+  const LONGEST_STRING = 5000; // for part 1
+  const LONGEST_PASSWORD = 40; // for part 2
+  const PART_2_EXTRA = 100_000_000_000_000n;
+
+  /** Parse puzzle input. Throws an Error with a readable message if it is malformed. */
+  function parse(text) {
+    const lines = text.replaceAll("\r", "").replace(/\n+$/, "").split("\n");
+    if (lines.length !== 3) throw new Error("Expected three lines: the seed, the start, and the length.");
+    const field = (line, label) => {
+      const parts = line.split(": ");
+      if (parts.length !== 2 || parts[0] !== label) throw new Error(`Expected a line like "${label}: ..."`);
+      return parts[1];
+    };
+    const number = (line, label) => {
+      const value = field(line, label).trim();
+      if (!/^[0-9]+$/.test(value)) throw new Error(`${label} needs to be a whole number.`);
+      if (BigInt(value) === 0n) throw new Error(`${label} needs to be at least 1.`);
+      return BigInt(value);
+    };
+    const seed = field(lines[0], "Seed");
+    if (!/^[A-Za-z]{2,}$/.test(seed)) throw new Error("The seed needs to be at least two letters.");
+    return { seed, start: number(lines[1], "Password start"), length: number(lines[2], "Password length") };
+  }
+
+  const moveStart = (parameters) => ({ ...parameters, start: parameters.start + PART_2_EXTRA });
+
+  /**
+   * Part 1. Build the string by following the rules.
+   *
+   * Returns { letters, steps, password, first, frames }:
+   *   letters  { letter, step, column, from, origin } for each position. The seed is step 0,
+   *            `from` is the position it was copied from, and `origin` is its seed letter
+   *   first    the position of the password
+   *   frames   the seed, then the string after each step
+   */
+  function solvePart1({ seed, start, length }) {
+    const goal = start - 1n + length;
+    if (goal > LONGEST_STRING) {
+      throw new Error(`This string needs over ${LONGEST_STRING.toLocaleString("en-US")} letters, ` +
+        "which is too many to animate. Part 2 still works.");
+    }
+    const letters = [...seed].map((letter, i) => ({ letter, step: 0, column: i, from: null, origin: i }));
+    const frames = [{ kind: "start", count: 0, length: letters.length }];
+    let steps = 0;
+    while (letters.length < goal) {
+      steps++;
+      // Copy `steps` letters, starting from the last one.
+      for (let column = 0; column < steps; column++) {
+        const from = 2 * steps - 2 - column;
+        const { letter, origin } = letters[from];
+        letters.push({ letter, step: steps, column, from, origin });
+      }
+      frames.push({ kind: "copy", count: steps, length: letters.length });
+    }
+    const first = Number(start) - 1;
+    const password = letters.slice(first, Number(goal)).map((l) => l.letter).join("");
+    return { letters, steps, password, first, frames };
+  }
+
+  /** The largest integer whose square is at most n. */
+  function squareRoot(n) {
+    if (n < 2n) return n;
+    let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2)); // at least the answer
+    for (;;) {
+      const next = (x + n / x) / 2n;
+      if (next >= x) return x;
+      x = next;
+    }
+  }
+
+  /** Which step added the letter at `position`, past the seed, and where it was copied from. */
+  function copied(seedLength, position) {
+    const i = position - BigInt(seedLength);
+    const before = (squareRoot(8n * i + 1n) - 1n) / 2n; // steps finished before that one
+    return { step: before + 1n, from: 2n * before - (i - (before * (before + 1n)) / 2n) };
+  }
+
+  /**
+   * Part 2. Follow each letter of the password back to the seed.
+   *
+   * Returns { traces, depth, password, frames }:
+   *   traces  for each letter, { hops, origin }. `hops` lists { position, step } from the
+   *           password to the seed, where `step` is null
+   *   depth   the most times that any letter was copied
+   *   frames  go down one level at a time, then carry the letters back up
+   */
+  function solvePart2({ seed, start, length }) {
+    if (length > LONGEST_PASSWORD) {
+      throw new Error(`This password has over ${LONGEST_PASSWORD} letters, which is too many to draw.`);
+    }
+    const traces = Array.from({ length: Number(length) }, (_, i) => {
+      const hops = [];
+      let position = start - 1n + BigInt(i);
+      while (position >= seed.length) {
+        const { step, from } = copied(seed.length, position);
+        hops.push({ position, step });
+        position = from;
+      }
+      hops.push({ position, step: null });
+      return { hops, origin: Number(position) };
+    });
+    const depth = Math.max(...traces.map((trace) => trace.hops.length - 1));
+    const frames = [{ kind: "start", level: 0, count: 0 }];
+    for (let level = 1; level <= depth; level++) frames.push({ kind: "down", level, count: level });
+    for (let level = depth - 1; level >= 0; level--) frames.push({ kind: "up", level, count: depth });
+    return { traces, depth, password: traces.map((trace) => seed[trace.origin]).join(""), frames };
+  }
+
+  /** Random parameters. `random` returns numbers in [0, 1), like Math.random. */
+  function randomParameters(random) {
+    const pick = (n) => Math.floor(random() * n);
+    const alphabet = [..."abcdefghijklmnopqrstuvwxyz"];
+    const seed = Array.from({ length: 4 + pick(4) }, () => alphabet.splice(pick(alphabet.length), 1)[0]).join("");
+    return { seed, start: BigInt(40 + pick(160)), length: BigInt(6 + pick(7)) };
+  }
+
+  /** The seeds offered on the page. */
+  const SEEDS = {
+    "Fjord": { seed: "fjord", start: 72n, length: 9n },
+    "Two Letters": { seed: "ox", start: 30n, length: 6n },
+    "Long String": { seed: "birchwing", start: 1300n, length: 16n },
+  };
+
+  return { LONGEST_STRING, SEEDS, parse, moveStart, solvePart1, solvePart2, randomParameters };
+})();
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const EXPLAIN = {
+  1: "Step 1 copies 1 letter, starting at the 1st. Step 2 copies 2 letters, starting at the 2nd, and so " +
+     "on. Each step adds its copy to the end of the string, backwards. Here, every step gets its own row.",
+  2: "The password is now 100 trillion letters further along, so the string is far too long to build. But " +
+     "every letter was copied from an earlier one, and a few hops are enough to get back to the seed. " +
+     "Each row starts at its place in the string, on a scale that grows 1,000 times at each vertical line.",
+};
+const UPLOAD = "upload"; // the value of the uploaded file in the seed menu
+
+let part = 1, parameters = Object.values(Day08.SEEDS)[0], uploaded = null;
+let plan, time = 0, playing = false;
+
+/* ---------- Drawing ---------- */
+const el = (name, attributes = {}, parent) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
+  parent?.append(node);
+  return node;
+};
+const color = (origin) => `var(--chart-${(origin % 6) + 1})`;
+const place = (node, x, y) => node.setAttribute("transform", `translate(${x} ${y})`);
+const show = (node, visible) => node.setAttribute("visibility", visible ? "visible" : "hidden");
+const ease = (t) => t * t * (3 - 2 * t);
+const clamp = (t) => Math.max(0, Math.min(1, t));
+const commas = (n) => n.toLocaleString("en-US");
+const roughly = (n) => // such as "27 million"
+  n.toLocaleString("en-US", { notation: "compact", compactDisplay: "long", maximumSignificantDigits: 2 });
+let layer = {};
+
+/** A square with a letter in it, centered on its own origin. */
+function tile(size, letter, fill, parent) {
+  const g = el("g", { class: "tile" }, parent);
+  el("rect", { x: -size / 2, y: -size / 2, width: size, height: size, rx: size / 6, fill }, g);
+  el("text", { "font-size": size * 0.68 }, g).textContent = letter;
+  return g;
+}
+
+/** Set the drawing's size, given in its own units, and how many pixels a unit can take. */
+function sizeBoard(width, height, smallest, largest) {
+  const board = $("board");
+  board.replaceChildren();
+  board.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  board.style.width = "100%";
+  board.style.minWidth = `${width * smallest}px`;
+  board.style.maxWidth = `min(${width * largest}px, ${(58 * width) / height}vh)`;
+  return board;
+}
+
+/* Part 1: a row for the seed, then a row for each step. One unit is one letter. */
+const MARGIN = 2.4; // for the step numbers
+const cell = ({ step, column }) => [MARGIN + column + 0.5, step + 0.5];
+
+function drawString() {
+  const { letters, steps, first, password } = plan;
+  const board = sizeBoard(MARGIN + Math.max(parameters.seed.length, steps), steps + 1, 16, 38);
+  board.setAttribute("aria-label", "The string, with a row for the seed and a row for each step");
+  layer.rows = Array.from({ length: steps + 1 }, (_, step) => {
+    const g = el("g", {}, board);
+    el("text", { x: MARGIN - 0.4, y: step + 0.5, "font-size": 0.55, "text-anchor": "end",
+      "dominant-baseline": "central", class: "soft" }, g).textContent = step || "Seed";
+    return g;
+  });
+  layer.tiles = letters.map((l, i) => {
+    const g = tile(0.9, l.letter, color(l.origin), layer.rows[l.step]);
+    if (i >= first && i < first + password.length) g.classList.add("password");
+    place(g, ...cell(l));
+    return g;
+  });
+  layer.source = el("path", { fill: "none", stroke: "var(--ink)", "stroke-width": 0.13 }, board);
+  layer.moving = 0; // the step whose tiles may be away from their row
+}
+
+function drawStringFrame(k, fraction) {
+  const { letters, frames } = plan;
+  layer.rows.forEach((row, step) => show(row, step <= k || (step === k + 1 && fraction > 0)));
+  const tilesOf = (step) => {
+    const end = frames[step].length;
+    return letters.slice(end - step, end).map((l, i) => [l, layer.tiles[end - step + i]]);
+  };
+  const step = fraction > 0 ? k + 1 : 0;
+  if (layer.moving && layer.moving !== step) {
+    for (const [l, g] of tilesOf(layer.moving)) place(g, ...cell(l));
+  }
+  layer.moving = step;
+  let outline = "";
+  if (step) {
+    tilesOf(step).forEach(([l, g], i) => {
+      const t = ease(clamp((fraction - 0.2 - (0.4 * i) / step) / 0.4));
+      const [x1, y1] = cell(letters[l.from]);
+      const [x2, y2] = cell(l);
+      place(g, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+      outline += `M${x1 - 0.45} ${y1 - 0.45}h.9v.9h-.9Z`;
+    });
+  }
+  layer.source.setAttribute("d", outline);
+}
+
+/* Part 2: a row for each hop, with the seed at the bottom. One unit is one pixel. Each row
+   starts at the place of its first letter in the string, on a log scale. */
+const TILE = 24, PITCH = 27, GAP = 16, ROW = 74, HEADER = 30, WIDTH = 976, LEAST_TRAVEL = 480;
+
+function drawTraces() {
+  const { traces, depth } = plan;
+  const { seed } = parameters;
+  // Each level has one node for each different position. A letter that is already back at the
+  // seed has no tile, but still gets a node, which its line bends through to miss the tiles.
+  const levels = Array.from({ length: depth + 1 }, (_, level) => {
+    const nodes = new Map();
+    if (level === depth) {
+      [...seed].forEach((_, i) => nodes.set(BigInt(i), { position: BigInt(i), step: null, origin: i }));
+    } else {
+      for (const { hops, origin } of traces) {
+        const hop = hops[Math.min(level, hops.length - 1)];
+        nodes.set(hop.position, { ...hop, origin });
+      }
+    }
+    // Letters that are already back at the seed go last, so the first tile marks the row's place.
+    const passing = (node) => node.step === null && level < depth;
+    const row = [...nodes.values()].sort((a, b) =>
+      passing(a) - passing(b) || (a.position < b.position ? -1 : 1));
+    let x = 0;
+    row.forEach((node, i) => {
+      if (i) x += PITCH + (node.position - row[i - 1].position === 1n ? 0 : GAP);
+      Object.assign(node, { x, y: HEADER + level * ROW + ROW / 2 });
+    });
+    return { nodes, row, width: x + PITCH };
+  });
+  const width = Math.max(WIDTH, LEAST_TRAVEL + Math.max(...levels.map((level) => level.width)));
+  const height = HEADER + levels.length * ROW;
+  const board = sizeBoard(width, height, 0.75, 1.15);
+  board.setAttribute("aria-label", "The letters of the password, with a row for each time they were copied. " +
+    "Rows further left are earlier in the string");
+  // The x coordinate of the nth letter, counting from 1.
+  const magnitude = (n) => Math.log10(Number(n));
+  const largest = magnitude(levels[0].row[0].position + 1n);
+  const along = (n) => PITCH / 2 + (magnitude(n) / largest) * (width - levels[0].width);
+  for (let n = 1000; magnitude(n) < largest; n *= 1000) {
+    const x = along(n);
+    el("line", { x1: x, y1: HEADER, x2: x, y2: height, stroke: "var(--border)" }, board);
+    el("text", { x, y: 14, "font-size": 13, "text-anchor": "middle", class: "soft" }, board).textContent = roughly(n);
+  }
+  const lines = el("g", { "stroke-width": 2, "stroke-linecap": "round" }, board);
+
+  layer.levels = levels.map(({ nodes, row }, level) => {
+    const left = along(row[0].position + 1n);
+    for (const node of row) node.x += left;
+    const labels = el("g", {}, board);
+    const y = row[0].y;
+    const added = row.filter((node) => node.step !== null);
+    const [first, last] = [added[0], added.at(-1)].map((node) => node && commas(node.position + 1n));
+    const text = level === depth ? ["The seed"]
+      : [first === last ? first : `${first} to ${last}`, stepNames(level)];
+    // The label goes on the left if it fits there, above and below the rest of the string.
+    const start = left - PITCH / 2;
+    const onLeft = start > 20 + 7.5 * Math.max(...text.map((line) => line.length));
+    if (start > 8) {
+      el("line", { x1: 0, y1: y, x2: start - 4, y2: y, stroke: "var(--border-strong)", "stroke-width": 2 }, labels);
+    }
+    text.forEach((line, i) => {
+      el("text", { x: onLeft ? start - 12 : row.at(-1).x + PITCH / 2 + 12, y: text.length > 1 ? y - 12 + i * 24 : y,
+        "font-size": 14, "dominant-baseline": "central", "text-anchor": onLeft ? "end" : "start",
+        ...(i ? { class: "soft" } : { "font-weight": 700 }) }, labels).textContent = line;
+    });
+
+    return { labels, nodes, row, edges: new Map() };
+  });
+
+  // One line for each hop, kept with the level it leaves from.
+  for (const { hops, origin } of traces) {
+    hops.slice(0, -1).forEach(({ position }, level) => {
+      const { edges } = layer.levels[level];
+      if (edges.has(position)) return;
+      const next = hops[level + 1];
+      const end = next.step === null ? depth : level + 1;
+      const stops = [layer.levels[level].nodes.get(position)];
+      for (let l = level + 1; l <= end; l++) stops.push(layer.levels[l].nodes.get(next.position));
+      const line = el("path", { d: hopPath(stops), fill: "none", pathLength: 1 }, lines);
+      edges.set(position, { origin, line, length: line.getTotalLength() });
+    });
+  }
+
+  layer.levels.forEach(({ row }, level) => {
+    for (const node of row) {
+      if (node.step === null && level < depth) continue; // only a line passes here
+      node.blank = el("rect", { x: node.x - TILE / 2, y: node.y - TILE / 2, width: TILE, height: TILE, rx: 5,
+        fill: "var(--page)", stroke: "var(--border-strong)", "stroke-width": 1.5 }, board);
+      node.tile = tile(TILE, seed[node.origin], color(node.origin), board);
+      node.tile.classList.add("password"); // never faded
+      place(node.tile, node.x, node.y);
+      el("title", {}, node.tile).textContent = el("title", {}, node.blank).textContent =
+        `Letter ${commas(node.position + 1n)}, ${node.step === null ? "in the seed" : `added by step ${commas(node.step)}`}`;
+    }
+  });
+  // The letters that travel back up, one for each line.
+  for (const { edges } of layer.levels) {
+    for (const edge of edges.values()) edge.carried = tile(TILE, seed[edge.origin], color(edge.origin), board);
+  }
+}
+
+/** From the bottom of the first stop to the top of the last, bending smoothly at the others. */
+function hopPath(stops) {
+  const last = stops.length - 1;
+  const points = stops.map(({ x, y }, i) => [x, y + (i === 0 ? TILE / 2 : i === last ? -TILE / 2 : 0)]);
+  let d = `M${points[0]}`;
+  for (let i = 1; i <= last; i++) {
+    const [[x1, y1], [x2, y2]] = [points[i - 1], points[i]];
+    if (last === 1) return `${d}L${points[1]}`;
+    const [dx, dy] = [(x2 - x1) / 2, (y2 - y1) / 2];
+    d += `C${x1 + (i === 1 ? dx : 0)} ${y1 + dy} ${x2 - (i === last ? dx : 0)} ${y2 - dy} ${x2} ${y2}`;
+  }
+  return d;
+}
+
+/** The steps that added the letters in one row of part 2. */
+function stepNames(level, conjunction = false) {
+  const steps = [...new Set(plan.traces.map((trace) => trace.hops[level]?.step ?? null))]
+    .filter((step) => step !== null).sort((a, b) => (a < b ? -1 : 1)).map(commas);
+  const list = conjunction ? new Intl.ListFormat("en-US").format(steps) : steps.join(", ");
+  return `${steps.length > 1 ? "Steps" : "Step"} ${list}`;
+}
+
+function drawTracesFrame(k, fraction) {
+  const { depth } = plan;
+  // How far down the lines have been drawn, and how far down the letters are known.
+  const reached = Math.min(depth, k + fraction);
+  const known = depth - Math.max(0, k + fraction - depth);
+  layer.levels.forEach(({ labels, row, edges }, level) => {
+    const visible = level === depth || level <= reached;
+    show(labels, visible);
+    for (const node of row) {
+      if (!node.blank) continue;
+      show(node.blank, visible);
+      show(node.tile, level >= known);
+    }
+    const down = ease(clamp(reached - level));
+    const up = ease(clamp(level + 1 - known));
+    for (const { origin, line, length, carried } of edges.values()) {
+      line.setAttribute("stroke-dasharray", `${down} 2`);
+      line.setAttribute("stroke", up > 0 ? color(origin) : "var(--border-strong)");
+      show(line, down > 0);
+      show(carried, up > 0 && up < 1);
+      // The line stops at the edges of the tiles, but the letter moves between their centers.
+      const { x, y } = line.getPointAtLength((1 - up) * length);
+      place(carried, x, y + TILE * (0.5 - up));
+    }
+  });
+  followLevel(k + fraction > depth ? known : reached);
+}
+
+/** If the drawing is wider than its box, scroll to the middle of a level, or between two. */
+function followLevel(level) {
+  const box = $("scroller");
+  if (box.scrollWidth <= box.clientWidth) return;
+  const middle = (n) => (layer.levels[n].row[0].x + layer.levels[n].row.at(-1).x) / 2;
+  const [a, b] = [Math.floor(level), Math.ceil(level)];
+  const x = middle(a) + (middle(b) - middle(a)) * ease(level - a);
+  const board = $("board").getBoundingClientRect();
+  const target = board.left + (x / $("board").viewBox.baseVal.width) * board.width;
+  box.scrollLeft += target - box.getBoundingClientRect().left - box.clientWidth / 2;
+}
+
+function drawFrame() {
+  if (!plan) return;
+  const { frames } = plan;
+  const last = frames.length - 1;
+  const k = Math.min(Math.floor(time), last);
+  const fraction = time - k; // how far into the next step
+  const shown = fraction > 0 ? frames[k + 1] : frames[k]; // the step being carried out
+  (part === 1 ? drawStringFrame : drawTracesFrame)(k, fraction);
+  $("board").classList.toggle("finished", part === 1 && k === last);
+  $("scrub").value = time;
+  $("play").textContent = playing ? "Pause" : time >= last && last > 0 ? "Replay" : "Play";
+  $("count").innerHTML = `<b>${shown.count}</b> of ${part === 1 ? `${plan.steps} steps` : `${plan.depth} hops`}`;
+  $("message").textContent = describe(shown, k === last);
+  if (k === last) {
+    const password = document.createElement("b");
+    password.textContent = plan.password;
+    $("message").append(password);
+  }
+}
+
+function describe(shown, finished) {
+  if (finished) return "The password is ";
+  if (shown.kind === "copy") {
+    const n = shown.count;
+    return n === 1 ? "Step 1 copies the first letter."
+      : `Step ${n} copies letters ${n} to ${2 * n - 1}, backwards.`;
+  }
+  if (shown.kind === "down") {
+    const jumps = plan.traces.map(({ hops }) =>
+      hops[shown.level] ? hops[shown.level - 1].position - hops[shown.level].position : 0n);
+    const shortest = jumps.reduce((a, b) => (a < b ? a : b));
+    const distance = shortest >= 1000n ? `about ${roughly(shortest)} letters earlier` : "earlier in the string";
+    return `${stepNames(shown.level - 1, true)} copied these letters from ${distance}.`;
+  }
+  if (shown.kind === "up") return "Now the letters are known, so carry them back up.";
+  return part === 1 ? "Start with the seed." : "These letters are unknown.";
+}
+
+/* ---------- State ---------- */
+function refresh({ autoplay = false } = {}) {
+  let problem = null;
+  const current = part === 1 ? parameters : Day08.moveStart(parameters);
+  plan = null; time = 0;
+  try {
+    plan = part === 1 ? Day08.solvePart1(current) : Day08.solvePart2(current);
+  } catch (e) { problem = e.message; }
+  const steps = plan ? plan.frames.length - 1 : 0;
+  playing = autoplay && steps > 0;
+  $("scrub").max = steps;
+  for (const id of ["play", "back", "forward", "scrub"]) $(id).disabled = steps === 0;
+  $("explain").textContent = EXPLAIN[part];
+  for (const n of [1, 2]) {
+    $(`part${n}`).setAttribute("aria-selected", part === n);
+    $(`part${n}`).tabIndex = part === n ? 0 : -1;
+  }
+  $("stage").setAttribute("aria-labelledby", `part${part}`);
+  $("parameters").replaceChildren(...Object.entries({
+    "Seed": current.seed, "Password start": commas(current.start), "Password length": commas(current.length),
+  }).map(([name, value]) => {
+    const badge = document.createElement("span");
+    badge.className = "fj-badge";
+    badge.textContent = `${name}: ${value}`;
+    return badge;
+  }));
+  $("problem").hidden = !problem;
+  $("reason").textContent = problem ?? "";
+  $("player").hidden = $("scroller").hidden = !plan;
+  if (plan) (part === 1 ? drawString : drawTraces)();
+  drawFrame();
+}
+function load(next) {
+  parameters = next;
+  $("upload-error").hidden = true;
+  refresh();
+}
+function seek(t) {
+  playing = false;
+  time = Math.max(0, Math.min(t, plan ? plan.frames.length - 1 : 0));
+  drawFrame();
+}
+function choosePart(n) { part = n; refresh(); }
+
+let previousTick = 0;
+requestAnimationFrame(function tick(now) {
+  if (playing) {
+    const end = plan.frames.length - 1;
+    time = Math.min(end, time + (Math.min(now - previousTick, 100) / 1000) * Number($("speed").value));
+    if (time >= end) playing = false;
+    drawFrame();
+  }
+  previousTick = now;
+  requestAnimationFrame(tick);
+});
+
+/* ---------- Controls ---------- */
+for (const n of [1, 2]) {
+  $(`part${n}`).onclick = () => choosePart(n);
+  $(`part${n}`).onkeydown = (e) => {
+    if (!/^Arrow(Left|Right)$/.test(e.key)) return;
+    choosePart(3 - n);
+    $(`part${part}`).focus();
+  };
+}
+$("play").onclick = () => {
+  if (!playing && time >= plan.frames.length - 1) time = 0;
+  playing = !playing;
+  drawFrame();
+};
+$("back").onclick = () => seek(Math.ceil(time) - 1);
+$("forward").onclick = () => seek(Math.floor(time) + 1);
+$("scrub").oninput = (e) => seek(Number(e.target.value));
+
+for (const name of Object.keys(Day08.SEEDS)) $("seeds").append(new Option(name, name));
+$("seeds").onchange = () => {
+  const name = $("seeds").value;
+  load(name === UPLOAD ? uploaded : Day08.SEEDS[name]);
+};
+$("random").onclick = () => {
+  $("seeds").selectedIndex = -1;
+  load(Day08.randomParameters(Math.random));
+};
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  $("file").value = ""; // so that choosing the same file again counts as a change
+  if (!file) return;
+  try {
+    uploaded = Day08.parse(await file.text());
+    $("seeds").querySelector(`[value=${UPLOAD}]`)?.remove();
+    $("seeds").append(new Option(file.name, UPLOAD));
+    $("seeds").value = UPLOAD;
+    load(uploaded);
+  } catch (e) {
+    $("upload-reason").textContent = `${file.name}: ${e.message}`;
+    $("upload-error").hidden = false;
+  }
+};
+
+refresh({ autoplay: !matchMedia("(prefers-reduced-motion: reduce)").matches });
+</script>
+</body>
+</html>
