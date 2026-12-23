@@ -13,3 +13,4 @@ public import AoC.Day06
 public import AoC.Day07
 public import AoC.Day08
 public import AoC.Day09
+public import AoC.Day10
